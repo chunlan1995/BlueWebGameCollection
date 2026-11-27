@@ -11,4 +11,4 @@
 3. 开启 [GitHub Pages 发布源](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)：
    - 进入仓库 **Settings -> Pages**。
    - 若使用脚本推送了 `.github/workflows/deploy-pages.yml`，将 **Source** 设为 **GitHub Actions**；若通过网页直接拖拽上传，将 **Source** 设为 **Deploy from a branch**（分支选 `main` / `/(root)`）并点击 **Save**。
-4. 等待约 30–60 秒后，即可直接访问 `https://<你的用户名>.github.io/sand-block-puzzle/`（手机端打开链接或发到微信聊天框均可全屏畅玩，支持 `?level=11` 指定关卡分享）。
+4. 等待约 30–60 秒后，即可直接访问 `https://<你的用户名>.github.io/sand-block-puzzle/`（手机端打开链接或发到微信聊天框均可全屏畅玩，通关支持原生 H5 一键邀请好友，道具全局每 5 分钟离线/在线自动补充并同步至加密存档码）。
