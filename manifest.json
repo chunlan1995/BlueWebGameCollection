@@ -1,0 +1,18 @@
+{
+  "name": "流沙滑块消消乐",
+  "short_name": "流沙消消乐",
+  "description": "100关原创绘本彩砂物理益智网页游戏",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#2b1608",
+  "theme_color": "#3a1f0d",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
