@@ -1,14 +1,12 @@
 /* BlueWebGameCollection — Game #2: 飞刀斩弦 (Blade String Slicer)
- * Tactical Tap-Only Risk-Reward Loop:
- * - Single interaction: TAP / CLICK (or Spacebar tap) applies a discrete downward impulse + manual spin kick
- * - Tip-down on rope: Slices up to Base Attack Layers if Sharpness >= rope strength
- * - Blade-back on rope: Elastic angled rebound + upgrades Sharpness by +1 Tier
- * - Leveled Sliding Blocker Plates (sparser, 14%-25% of ropes):
- *   - Tip-down hits Plate:
- *     * If Sharpness > Plate Level: Shatters the plate & continues, at the cost of Sharpness -1 (aggressive trade!)
- *     * If Sharpness <= Plate Level: Rebounds & dulls blade (Sharpness -1, or -2 if gap >= 2; min Lv.1)
- *   - Blade-back hits Plate: Safe defensive ricochet (no sharpness loss, no upgrade)
- * - Moderate angled ropes & fair bounce budgets keep difficulty tight yet recoverable across 10,000 levels
+ * Intuitive 1:1 Level-to-Layers & Heavy Weapon Evolution Physics:
+ * - Lv.N Blade slices up to N layers in one strike (Lv.1 = 1 layer, Lv.4 = 4 layers, Lv.6 = 6 layers...)
+ * - Higher-level blades grow physically LARGER, HEAVIER (higher gravity), and SPIN SLOWER for deliberate weighty strikes
+ * - Tap-Only interaction: single tap applies downward force + manual rotational kick
+ * - High-Stakes Leveled Blocker Plates (plate.level >= rope.reqSharpness + 1):
+ *   - Tip-down hits Plate with sharpness <= plate.level: Rebounds & drops sharpness by (plate.level - sharpness + 1) (min Lv.1)
+ *   - Tip-down hits Plate with sharpness > plate.level: Over-tempered SHATTER destroys plate at cost of -1 sharpness
+ *   - Blade-back hits Plate: Safe defensive bounce (preserves weapon tier)
  */
 (function () {
   const BAND_PALETTE = [
@@ -24,19 +22,21 @@
   ];
 
   const SHARPNESS_TIERS = [
-    { level: 1, name: '银刃',   attackLayers: 3,  blade: '#e2e8f0', edge: '#ffffff', glow: 'rgba(226,232,240,0.45)', hilt: '#d97706' },
-    { level: 2, name: '金刃',   attackLayers: 5,  blade: '#fbbf24', edge: '#fef08a', glow: 'rgba(251,191,36,0.68)',  hilt: '#b45309' },
-    { level: 3, name: '烈焰刃', attackLayers: 7,  blade: '#f97316', edge: '#fed7aa', glow: 'rgba(249,115,22,0.78)',  hilt: '#dc2626' },
-    { level: 4, name: '星霓刃', attackLayers: 10, blade: '#ec4899', edge: '#fbcfe8', glow: 'rgba(236,72,153,0.85)',  hilt: '#a855f7' },
-    { level: 5, name: '紫极刃', attackLayers: 13, blade: '#a855f7', edge: '#e9d5ff', glow: 'rgba(168,85,247,0.88)',  hilt: '#6366f1' },
-    { level: 6, name: '苍穹刃', attackLayers: 16, blade: '#22d3ee', edge: '#cffafe', glow: 'rgba(34,211,238,0.90)',  hilt: '#0284c7' }
+    { level: 1, name: '霜影短匕', blade: '#e2e8f0', edge: '#ffffff', glow: 'rgba(226,232,240,0.45)', hilt: '#94a3b8' },
+    { level: 2, name: '破晓金刃', blade: '#fbbf24', edge: '#fef08a', glow: 'rgba(251,191,36,0.70)',  hilt: '#b45309' },
+    { level: 3, name: '赤霄炎剑', blade: '#f97316', edge: '#fed7aa', glow: 'rgba(249,115,22,0.80)',  hilt: '#dc2626' },
+    { level: 4, name: '星陨光镰', blade: '#ec4899', edge: '#fbcfe8', glow: 'rgba(236,72,153,0.86)',  hilt: '#a21caf' },
+    { level: 5, name: '紫极天罚', blade: '#a855f7', edge: '#e9d5ff', glow: 'rgba(168,85,247,0.90)',  hilt: '#4f46e5' },
+    { level: 6, name: '苍穹斩龙', blade: '#22d3ee', edge: '#cffafe', glow: 'rgba(34,211,238,0.92)',  hilt: '#0369a1' }
   ];
 
   const PLATE_STYLES = {
-    1: { fill: '#64748b', accent: '#cbd5e1', border: '#f8fafc' },
-    2: { fill: '#b45309', accent: '#fbbf24', border: '#fef08a' },
-    3: { fill: '#b91c1c', accent: '#f87171', border: '#fecaca' },
-    4: { fill: '#6d28d9', accent: '#c084fc', border: '#f3e8ff' }
+    1: { fill: '#475569', accent: '#e2e8f0', border: '#cbd5e1' },
+    2: { fill: '#b45309', accent: '#fde68a', border: '#fbbf24' },
+    3: { fill: '#b91c1c', accent: '#fecaca', border: '#f87171' },
+    4: { fill: '#7e22ce', accent: '#f3e8ff', border: '#c084fc' },
+    5: { fill: '#0f172a', accent: '#38bdf8', border: '#22d3ee' },
+    6: { fill: '#1e1b4b', accent: '#f472b6', border: '#ec4899' }
   };
 
   function mulberry32(seed) {
@@ -51,16 +51,23 @@
 
   function getSharpnessSpec(sharpness) {
     const lv = Math.max(1, Math.floor(sharpness || 1));
-    if (lv <= SHARPNESS_TIERS.length) return SHARPNESS_TIERS[lv - 1];
-    const base = SHARPNESS_TIERS[SHARPNESS_TIERS.length - 1];
+    const base = lv <= SHARPNESS_TIERS.length
+      ? SHARPNESS_TIERS[lv - 1]
+      : {
+          level: lv,
+          name: `混沌神兵·${lv}阶`,
+          blade: '#38bdf8',
+          edge: '#fef08a',
+          glow: 'rgba(56,189,248,0.95)',
+          hilt: '#7c3aed'
+        };
     return {
+      ...base,
       level: lv,
-      name: `圣刃+${lv - SHARPNESS_TIERS.length}`,
-      attackLayers: base.attackLayers + (lv - SHARPNESS_TIERS.length) * 3,
-      blade: base.blade,
-      edge: base.edge,
-      glow: base.glow,
-      hilt: base.hilt
+      attackLayers: lv,
+      scale: Math.min(1.85, 0.90 + (lv - 1) * 0.15),
+      gravity: 700 + (lv - 1) * 145,
+      spinMult: Math.max(0.42, 1.0 - (lv - 1) * 0.11)
     };
   }
 
@@ -136,16 +143,16 @@
       const ctx = this.ensure();
       if (!ctx) return;
       const now = ctx.currentTime;
-      [360, 230].forEach((f, i) => {
+      [360, 220, 150].forEach((f, i) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(f, now + i * 0.055);
-        osc.frequency.exponentialRampToValueAtTime(f * 0.65, now + i * 0.055 + 0.12);
-        g.gain.setValueAtTime(0.12, now + i * 0.055);
-        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.14);
+        osc.frequency.setValueAtTime(f, now + i * 0.05);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.62, now + i * 0.05 + 0.12);
+        g.gain.setValueAtTime(0.12, now + i * 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.14);
         osc.connect(g); g.connect(ctx.destination);
-        osc.start(now + i * 0.055); osc.stop(now + i * 0.055 + 0.15);
+        osc.start(now + i * 0.05); osc.stop(now + i * 0.05 + 0.15);
       });
     }
     playBlocked(isPlate) {
@@ -182,7 +189,7 @@
   function generateBladeLevel(levelId, baseLvl) {
     const rng = mulberry32(levelId * 2654435761 + 424242);
     const tierProg = Math.min(1, (levelId - 1) / 50);
-    const totalStrings = Math.min(60, Math.round(18 + Math.min(28, Math.floor(Math.sqrt(levelId) * 3.0)) + (levelId % 4)));
+    const totalStrings = Math.min(58, Math.round(16 + Math.min(26, Math.floor(Math.sqrt(levelId) * 2.8)) + (levelId % 4)));
 
     let maxReqSharpness = 3;
     if (levelId >= 25) maxReqSharpness = 6;
@@ -195,7 +202,7 @@
     let currentTilt = (levelId % 2 === 0 ? 1 : -1) * 7;
     let tiltHold = 3 + Math.floor(rng() * 3);
 
-    const plateChance = 0.15 + tierProg * 0.11;
+    const plateChance = 0.16 + tierProg * 0.10;
     let lastPlateIdx = -3;
     let plateCount = 0;
 
@@ -220,20 +227,21 @@
       if (canPlacePlate && (rng() < plateChance || (plateCount < 2 && i === Math.floor(totalStrings * 0.45)))) {
         lastPlateIdx = i;
         plateCount++;
-        const plateLevel = Math.max(1, Math.min(4, reqSharpness - (rng() < 0.35 ? 1 : 0)));
+        const extraLv = (i > totalStrings * 0.45 && rng() < 0.42) ? 2 : 1;
+        const plateLevel = Math.min(6, reqSharpness + extraLv);
         guards.push({
           level: plateLevel,
           u: 0.22 + rng() * 0.56,
           dir: rng() < 0.5 ? 1 : -1,
           speed: 0.17 + rng() * 0.11 + tierProg * 0.08,
-          halfW: 0.085,
+          halfW: 0.105 + Math.min(0.02, (plateLevel - 2) * 0.006),
           broken: false
         });
       }
 
       strings.push({
         idx: i,
-        yBase: 280 + i * 22,
+        yBase: 285 + i * 23,
         tiltOffset: currentTilt,
         color: BAND_PALETTE[colorIdx],
         reqSharpness,
@@ -249,9 +257,9 @@
     }
 
     const temperNeeded = Math.max(0, maxReqSharpness - 1);
-    const avgAtk = getSharpnessSpec(Math.ceil((1 + maxReqSharpness) * 0.5)).attackLayers;
-    const parBounces = Math.max(8, temperNeeded + Math.ceil(totalStrings / Math.max(3, avgAtk)) + Math.ceil(plateCount * 0.45) + 3);
-    const maxBounces = Math.max(parBounces + 10, Math.ceil(parBounces * 2.3));
+    const avgAtk = Math.max(2, Math.round((1 + maxReqSharpness) * 0.62));
+    const parBounces = Math.max(9, temperNeeded + Math.ceil(totalStrings / avgAtk) + Math.ceil(plateCount * 0.6) + 3);
+    const maxBounces = Math.max(parBounces + 11, Math.ceil(parBounces * 2.35));
 
     return {
       levelId,
@@ -292,7 +300,7 @@
           <button class="blade-hud-btn" id="blade-btn-back" type="button">← 地图</button>
           <div class="blade-hud-center">
             <div class="blade-hud-lvl" id="blade-hud-lvl">第 1 关 · 飞刀斩弦</div>
-            <div class="blade-hud-sub" id="blade-hud-sub">余绳 0 · 锋利 Lv.1 · 弹跳 0/12</div>
+            <div class="blade-hud-sub" id="blade-hud-sub">余绳 0 · Lv.1 · 弹跳 0/12</div>
           </div>
           <button class="blade-hud-btn" id="blade-btn-restart" type="button">重来</button>
         </div>
@@ -340,11 +348,14 @@
     applyTapImpulse() {
       const st = this.state;
       if (!st || st.ended) return;
+      const spec = getSharpnessSpec(st.sharpness);
       this.audio.ensure();
       this.audio.playTap();
 
-      st.vy = Math.max(st.vy + 410, 430);
-      st.angVel = Math.max(-9.8, Math.min(9.8, st.angVel + 3.0));
+      const downImpulse = 390 + (spec.level - 1) * 35;
+      st.vy = Math.max(st.vy + downImpulse, 420 + (spec.level - 1) * 30);
+      const maxSpin = 9.5 * spec.spinMult;
+      st.angVel = Math.max(-maxSpin, Math.min(maxSpin, st.angVel + 3.2 * spec.spinMult));
       st.hintFade = Math.max(0, st.hintFade - 0.25);
 
       const railL = 18;
@@ -352,7 +363,7 @@
       st.tapRings.push({
         x: railL + st.bx * spanW,
         y: st.by - st.cameraY,
-        r: 14,
+        r: 14 * spec.scale,
         life: 1
       });
     }
@@ -426,7 +437,7 @@
         vxPx: 0,
         vy: -80,
         angle: -0.95,
-        angVel: 3.2,
+        angVel: 3.4,
         sharpness: 1,
         maxSharpness: 1,
         strikePowerLeft: 0,
@@ -492,16 +503,20 @@
 
     reboundAlongRope(s, speedBoost) {
       const st = this.state;
+      const spec = getSharpnessSpec(st.sharpness);
       const { nx, ny } = this.getStringNormal(s);
-      const speed = speedBoost || 590;
+      const gravComp = Math.sqrt(spec.gravity / 700);
+      const speed = (speedBoost || 585) * gravComp;
       const scatter = (Math.random() - 0.5) * 75;
-      st.vxPx = st.vxPx * 0.35 + nx * speed * 1.15 + scatter;
+      st.vxPx = st.vxPx * 0.35 + nx * speed * 1.05 + scatter;
       st.vxPx = Math.max(-270, Math.min(270, st.vxPx));
-      st.vy = Math.min(-465, ny * speed);
+      st.vy = Math.min(-450 * gravComp, ny * speed);
       st.inSlicePass = false;
       st.strikePowerLeft = 0;
+
       const slopeSign = nx >= 0 ? 1 : -1;
-      st.angVel = st.angVel * 0.35 + slopeSign * (2.8 + Math.abs(nx) * 5.8) + (Math.random() - 0.5) * 2.0;
+      const rawSpin = slopeSign * (3.1 + Math.abs(nx) * 5.8) + (Math.random() - 0.5) * 2.0;
+      st.angVel = (st.angVel * 0.3 + rawSpin) * spec.spinMult;
     }
 
     update(dt) {
@@ -524,7 +539,7 @@
         if (st.popups[i].life <= 0) st.popups.splice(i, 1);
       }
       for (let i = st.tapRings.length - 1; i >= 0; i--) {
-        st.tapRings[i].r += 110 * dt; st.tapRings[i].life -= dt * 4.5;
+        st.tapRings[i].r += 115 * dt; st.tapRings[i].life -= dt * 4.5;
         if (st.tapRings[i].life <= 0) st.tapRings.splice(i, 1);
       }
       if (st.shake > 0) st.shake = Math.max(0, st.shake - dt * 28);
@@ -544,8 +559,8 @@
           for (const g of s.guards) {
             if (g.broken) continue;
             g.u += g.dir * g.speed * dt;
-            if (g.u < 0.1 + g.halfW) { g.u = 0.1 + g.halfW; g.dir = 1; }
-            if (g.u > 0.9 - g.halfW) { g.u = 0.9 - g.halfW; g.dir = -1; }
+            if (g.u < 0.08 + g.halfW) { g.u = 0.08 + g.halfW; g.dir = 1; }
+            if (g.u > 0.92 - g.halfW) { g.u = 0.92 - g.halfW; g.dir = -1; }
           }
         }
       }
@@ -554,22 +569,23 @@
 
       const railL = 18;
       const spanW = Math.max(100, this.W - 36);
+      const spec = getSharpnessSpec(st.sharpness);
 
-      st.vy += 760 * dt;
+      st.vy += spec.gravity * dt;
       st.vxPx *= Math.pow(0.86, dt);
-      st.angVel *= Math.pow(0.74, dt);
+      st.angVel *= Math.pow(0.76, dt);
       st.angle += st.angVel * dt;
 
       st.bx += (st.vxPx * dt) / spanW;
-      if (st.bx < 0.08) {
-        st.bx = 0.08;
+      if (st.bx < 0.09) {
+        st.bx = 0.09;
         st.vxPx = Math.abs(st.vxPx) * 0.82;
-        st.angVel = -st.angVel * 0.7 + 1.5;
+        st.angVel = -st.angVel * 0.7 + 1.5 * spec.spinMult;
         this.spawnSparks(railL + 4, st.by - st.cameraY, '#e2e8f0', 5);
-      } else if (st.bx > 0.92) {
-        st.bx = 0.92;
+      } else if (st.bx > 0.91) {
+        st.bx = 0.91;
         st.vxPx = -Math.abs(st.vxPx) * 0.82;
-        st.angVel = -st.angVel * 0.7 - 1.5;
+        st.angVel = -st.angVel * 0.7 - 1.5 * spec.spinMult;
         this.spawnSparks(railL + spanW - 4, st.by - st.cameraY, '#e2e8f0', 5);
       }
 
@@ -583,13 +599,13 @@
       }
 
       if (st.vy > 0) {
-        const tipOffset = 30;
+        const tipOffset = 32 * spec.scale;
         const tipDown = this.isTipDown(st.angle);
 
         for (const s of lvl.strings) {
           if (s.cut) continue;
           const sy = this.getStringYAtU(s, st.bx);
-          if (prevY + tipOffset <= sy + 8 && st.by + tipOffset >= sy - 2) {
+          if (prevY + tipOffset <= sy + 10 && st.by + tipOffset >= sy - 2) {
             const hitX = railL + st.bx * spanW;
 
             const hitPlate = s.guards.find((g) => !g.broken && Math.abs(st.bx - g.u) <= g.halfW + 0.02);
@@ -598,27 +614,28 @@
                 if (st.sharpness > hitPlate.level) {
                   hitPlate.broken = true;
                   st.sharpness = Math.max(1, st.sharpness - 1);
-                  st.shake = 7;
-                  st.flash = 0.42;
-                  st.flashColor = '#f87171';
-                  this.audio.playDowngrade();
-                  this.spawnSparks(hitX, sy - st.cameraY, '#fbbf24', 16);
-                  this.addPopup(`💥 硬破 盾${hitPlate.level}！锋利度 -1（现 Lv.${st.sharpness}）`, '#fca5a5');
-                } else {
-                  const drop = (hitPlate.level - st.sharpness >= 2) ? 2 : 1;
-                  const oldLv = st.sharpness;
-                  st.sharpness = Math.max(1, st.sharpness - drop);
-                  s.bend = 18; s.bendVel = 140; s.bendU = st.bx;
-                  st.by = sy - 34;
-                  st.bounces++;
-                  st.shake = 7;
+                  st.shake = 8;
                   st.flash = 0.45;
+                  st.flashColor = '#fbbf24';
+                  this.audio.playDowngrade();
+                  this.spawnSparks(hitX, sy - st.cameraY, '#fbbf24', 18);
+                  this.addPopup(`💥 硬破 盾${hitPlate.level}！降1阶 → Lv.${st.sharpness}`, '#fde047');
+                } else {
+                  const oldLv = st.sharpness;
+                  const drop = Math.max(1, hitPlate.level - st.sharpness + 1);
+                  st.sharpness = Math.max(1, st.sharpness - drop);
+                  const actualDrop = oldLv - st.sharpness;
+                  s.bend = 20; s.bendVel = 150; s.bendU = st.bx;
+                  st.by = sy - tipOffset - 4;
+                  st.bounces++;
+                  st.shake = 8;
+                  st.flash = 0.5;
                   st.flashColor = '#ef4444';
                   this.audio.playDowngrade();
-                  this.spawnSparks(hitX, sy - st.cameraY, '#f87171', 15);
-                  const msg = oldLv > st.sharpness
-                    ? `💥 刀尖撞 盾${hitPlate.level}！锋利度 -${oldLv - st.sharpness}（现 Lv.${st.sharpness}）`
-                    : `💥 刀尖撞 盾${hitPlate.level} 弹飞！（需 >Lv.${hitPlate.level} 破盾）`;
+                  this.spawnSparks(hitX, sy - st.cameraY, '#f87171', 16);
+                  const msg = actualDrop > 0
+                    ? `💥 刀尖撞 盾${hitPlate.level}！重创降 ${actualDrop} 阶 → Lv.${st.sharpness}`
+                    : `💥 盾${hitPlate.level} 挡住！需 >Lv.${hitPlate.level} 破盾或绕开`;
                   this.addPopup(msg, '#fca5a5');
                   this.reboundAlongRope(s, 610);
                   this.syncHud();
@@ -627,7 +644,7 @@
                 }
               } else {
                 s.bend = 16; s.bendVel = 135; s.bendU = st.bx;
-                st.by = sy - 34;
+                st.by = sy - tipOffset - 4;
                 st.bounces++;
                 st.shake = 4;
                 this.audio.playBlocked(true);
@@ -649,12 +666,12 @@
 
               if (st.sharpness < s.reqSharpness) {
                 s.bend = 22; s.bendVel = 155; s.bendU = st.bx;
-                st.by = sy - 34;
+                st.by = sy - tipOffset - 4;
                 st.bounces++;
                 st.shake = 6;
                 this.audio.playBlocked(false);
                 this.spawnSparks(hitX, sy - st.cameraY, '#fde047', 12);
-                this.addPopup(`绳强度 Lv.${s.reqSharpness}！用刀背弹起淬刃`, '#fda4af');
+                this.addPopup(`绳强度 Lv.${s.reqSharpness}！用刀背弹绳淬刃`, '#fda4af');
                 this.reboundAlongRope(s, 590);
                 this.syncHud();
                 this.checkEndCondition();
@@ -686,17 +703,17 @@
               }
             } else {
               s.bend = 26; s.bendVel = 185; s.bendU = st.bx;
-              st.by = sy - 34;
+              st.by = sy - tipOffset - 4;
               st.bounces++;
               st.sharpness++;
               if (st.sharpness > st.maxSharpness) st.maxSharpness = st.sharpness;
               const nextSpec = getSharpnessSpec(st.sharpness);
               st.flash = 0.58;
               st.flashColor = nextSpec.blade;
-              st.shake = 4.5;
+              st.shake = 5;
               this.audio.playTemperBounce(st.sharpness);
-              this.spawnSparks(hitX, sy - st.cameraY, nextSpec.edge, 14);
-              this.addPopup(`🔥 刀背淬刃！锋利 Lv.${st.sharpness} ${nextSpec.name}（破${nextSpec.attackLayers}层）`, nextSpec.edge);
+              this.spawnSparks(hitX, sy - st.cameraY, nextSpec.edge, 15);
+              this.addPopup(`🔥 淬刃升阶！Lv.${st.sharpness} ${nextSpec.name}（1刀破${nextSpec.attackLayers}层）`, nextSpec.edge);
               this.reboundAlongRope(s, 610);
               this.syncHud();
               this.checkEndCondition();
@@ -771,12 +788,12 @@
       this.overlay.querySelector('#blade-res-stars').textContent = won ? ('★'.repeat(stars) + '☆'.repeat(3 - stars)) : '☆☆☆';
 
       const statsLines = [
-        `斩断绳线：${st.cutCount} / ${lvl.totalStrings} · 最终锋利：Lv.${st.sharpness} ${spec.name}（破${spec.attackLayers}层）`,
+        `斩断绳线：${st.cutCount} / ${lvl.totalStrings} · 最终兵器：Lv.${st.sharpness} ${spec.name}（破${spec.attackLayers}层）`,
         `使用弹跳：${st.bounces} 次（三星目标 ≤ ${lvl.parBounces} 次）`
       ];
       if (progressInfo) {
-        statsLines.push(`本关并行星级：流沙 ${window.BlueGameCollection.formatStars(progressInfo.sandStars)} ｜ 飞刀 ${window.BlueGameCollection.formatStars(progressInfo.bladeStars)}`);
-        statsLines.push(`万关联合进度：${progressInfo.stats.unifiedCleared} / ${progressInfo.stats.totalLevels}`);
+        statsLines.push(`本关独立星级：流沙 ${window.BlueGameCollection.formatStars(progressInfo.sandStars)} ｜ 飞刀 ${window.BlueGameCollection.formatStars(progressInfo.bladeStars)}`);
+        statsLines.push(`万关总星数：★${progressInfo.stats.totalStarsSum} / ${progressInfo.stats.maxStarsSum}`);
       }
       this.overlay.querySelector('#blade-res-stats').innerHTML = statsLines.join('<br>');
 
@@ -822,7 +839,7 @@
       const rem = Math.max(0, lvl.totalStrings - st.cutCount);
       this.overlay.querySelector('#blade-hud-lvl').textContent = `第 ${lvl.levelId} 关 · ${lvl.title}`;
       this.overlay.querySelector('#blade-hud-sub').textContent =
-        `余绳 ${rem}/${lvl.totalStrings} · 锋利 Lv.${st.sharpness}(破${spec.attackLayers}层) · 弹跳 ${st.bounces}/${lvl.maxBounces}`;
+        `余绳 ${rem}/${lvl.totalStrings} · Lv.${st.sharpness} 破${spec.attackLayers}层 · 弹跳 ${st.bounces}/${lvl.maxBounces}`;
     }
 
     render() {
@@ -863,16 +880,16 @@
       const tipReady = this.isTipDown(st.angle);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 30px system-ui, sans-serif';
+      ctx.font = '900 26px system-ui, sans-serif';
       ctx.fillStyle = spec.blade;
       ctx.shadowColor = spec.glow;
       ctx.shadowBlur = 14;
-      ctx.fillText(`Lv.${st.sharpness} ${spec.name} · 破${spec.attackLayers}层`, this.W * 0.5, 40);
+      ctx.fillText(`Lv.${st.sharpness} ${spec.name} · 破${spec.attackLayers}层`, this.W * 0.5, 38, this.W - 44);
       ctx.shadowBlur = 0;
 
-      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.font = '700 11.5px system-ui, sans-serif';
       ctx.fillStyle = tipReady ? '#4ade80' : '#fbbf24';
-      ctx.fillText(tipReady ? '▼ 刀尖朝下（破层 / 撞盾降级）' : '▲ 刀背朝下（弹绳升阶 / 碰盾安全弹开）', this.W * 0.5, 67);
+      ctx.fillText(tipReady ? '▼ 刀尖朝下（破层 / 撞高级盾重创降级）' : '▲ 刀背朝下（弹绳升阶 / 碰盾安全弹开）', this.W * 0.5, 64);
 
       for (const s of lvl.strings) {
         const yL = (s.yBase - s.tiltOffset) - st.cameraY;
@@ -909,7 +926,8 @@
             const slopeAng = Math.atan2(yR - yL, spanW);
             for (const g of s.guards) {
               if (g.broken) continue;
-              const pStyle = PLATE_STYLES[g.level] || PLATE_STYLES[4];
+              const pStyle = PLATE_STYLES[g.level] || PLATE_STYLES[6];
+              const canShatter = st.sharpness > g.level;
               const gx = railL + g.u * spanW;
               const gy = this.getStringYAtU(s, g.u) - st.cameraY;
               const gw = g.halfW * 2 * spanW;
@@ -917,12 +935,12 @@
               ctx.translate(gx, gy);
               ctx.rotate(slopeAng);
               ctx.fillStyle = pStyle.fill;
-              ctx.strokeStyle = pStyle.border;
-              ctx.lineWidth = 1.6;
-              ctx.fillRect(-gw * 0.5, -7, gw, 14);
-              ctx.strokeRect(-gw * 0.5, -7, gw, 14);
+              ctx.strokeStyle = canShatter ? '#4ade80' : pStyle.border;
+              ctx.lineWidth = canShatter ? 2.2 : 1.8;
+              ctx.fillRect(-gw * 0.5, -8, gw, 16);
+              ctx.strokeRect(-gw * 0.5, -8, gw, 16);
               ctx.fillStyle = pStyle.accent;
-              ctx.font = '900 10px system-ui, sans-serif';
+              ctx.font = '900 10.5px system-ui, sans-serif';
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
               ctx.fillText(`盾${g.level}`, 0, 0.5);
@@ -981,33 +999,35 @@
         ctx.save();
         ctx.translate(bx, by);
         ctx.rotate(st.angle);
+        ctx.scale(spec.scale, spec.scale);
 
         ctx.shadowColor = spec.glow;
-        ctx.shadowBlur = 16;
+        ctx.shadowBlur = 14 + spec.level * 2;
 
         ctx.fillStyle = spec.blade;
         ctx.beginPath();
         ctx.moveTo(0, 35);
-        ctx.lineTo(9.5, 6);
-        ctx.lineTo(7.5, -14);
-        ctx.lineTo(-7.5, -14);
-        ctx.lineTo(-9.5, 6);
+        ctx.lineTo(10, 6);
+        ctx.lineTo(8, -14);
+        ctx.lineTo(-8, -14);
+        ctx.lineTo(-10, 6);
         ctx.closePath();
         ctx.fill();
 
         ctx.fillStyle = spec.edge;
         ctx.beginPath();
         ctx.moveTo(0, 31);
-        ctx.lineTo(3, 4);
-        ctx.lineTo(2, -13);
-        ctx.lineTo(-2, -13);
-        ctx.lineTo(-3, 4);
+        ctx.lineTo(3.2, 4);
+        ctx.lineTo(2.2, -13);
+        ctx.lineTo(-2.2, -13);
+        ctx.lineTo(-3.2, 4);
         ctx.closePath();
         ctx.fill();
 
         ctx.shadowBlur = 0;
+        const guardW = spec.level >= 3 ? 30 : 25;
         ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(-13, -18, 26, 5);
+        ctx.fillRect(-guardW * 0.5, -18, guardW, 5.2);
         ctx.fillStyle = spec.hilt;
         ctx.fillRect(-4.5, -31, 9, 13);
         ctx.beginPath();
@@ -1051,7 +1071,7 @@
         ctx.font = '700 11.5px system-ui, sans-serif';
         ctx.fillStyle = '#cbd5e1';
         ctx.textAlign = 'center';
-        ctx.fillText('点击下压控旋 · 刀背弹绳升阶 · 刀尖撞盾会降级（高于盾级可硬破）', this.W * 0.5, this.H - 18);
+        ctx.fillText('Lv.N=一次破N层 · 越强越重越慢 · 避开高阶盾或超阶硬破', this.W * 0.5, this.H - 18);
         ctx.restore();
       }
 
@@ -1065,10 +1085,11 @@
   if (window.BlueGameCollection) {
     window.BlueGameCollection.registerGame({
       id: 'blade',
+      shortName: '飞刀',
       name: '飞刀斩弦',
       icon: '🗡️',
       tag: '点击博弈',
-      desc: '单点控旋、斜绳弹反、刀背升阶、等级护盾博弈',
+      desc: 'Lv.N破N层，进阶重剑慢旋高重力，高阶护盾博弈',
       launch: (levelIndex) => slicer.open(levelIndex)
     });
   }
