@@ -1,0 +1,325 @@
+/* BlueWebGameCollection — Multi-Game Parallel Picker & Blade Slicer Stage Overlay */
+.bgc-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 14, 24, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  padding: 16px;
+}
+.bgc-overlay.open {
+  display: flex;
+}
+
+.bgc-picker-card {
+  width: 100%;
+  max-width: 360px;
+  background: linear-gradient(180deg, #fffdf8 0%, #f6efe2 100%);
+  border: 2px solid #e6d5b8;
+  border-radius: 22px;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.36);
+  padding: 18px 16px 16px;
+  color: #2f261e;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.bgc-picker-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.bgc-picker-title {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #2c2219;
+}
+.bgc-picker-sub {
+  font-size: 12px;
+  color: #7a6a58;
+  margin-top: 3px;
+}
+.bgc-close-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 10px;
+  background: #e75c5c;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 3px 0 #b83838;
+}
+.bgc-close-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #b83838;
+}
+
+.bgc-parallel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: #efe5d3;
+  border: 1px solid #dfd0b6;
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #5a4836;
+  margin-bottom: 12px;
+}
+.bgc-parallel-bar span b {
+  color: #c25e00;
+}
+
+.bgc-game-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bgc-game-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 2px solid #e4d5bc;
+  background: #ffffff;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+  text-align: left;
+  width: 100%;
+}
+.bgc-game-card:hover {
+  border-color: #f59e0b;
+  box-shadow: 0 6px 16px rgba(245, 158, 11, 0.16);
+}
+.bgc-game-card:active {
+  transform: scale(0.98);
+}
+.bgc-game-card.blade-card {
+  background: linear-gradient(135deg, #161826 0%, #242038 100%);
+  border-color: #4c3f7a;
+  color: #f8fafc;
+}
+.bgc-game-card.blade-card .bgc-game-desc {
+  color: #cbd5e1;
+}
+.bgc-game-card.blade-card .bgc-game-stars {
+  color: #fbbf24;
+}
+
+.bgc-game-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #fde68a 0%, #f59e0b 100%);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.15);
+}
+.bgc-game-card.blade-card .bgc-game-icon {
+  background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%);
+}
+
+.bgc-game-meta {
+  flex: 1;
+  min-width: 0;
+}
+.bgc-game-name {
+  font-size: 15px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bgc-game-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+.bgc-game-card.blade-card .bgc-game-tag {
+  background: rgba(236, 72, 153, 0.25);
+  color: #f9a8d4;
+}
+.bgc-game-desc {
+  font-size: 11px;
+  color: #6b5b4a;
+  margin-top: 2px;
+}
+.bgc-game-stars {
+  font-size: 12px;
+  font-weight: 800;
+  color: #d97706;
+  margin-top: 4px;
+}
+
+.bgc-play-pill {
+  padding: 7px 12px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(180deg, #34d399 0%, #059669 100%);
+  box-shadow: 0 3px 0 #047857;
+  flex-shrink: 0;
+}
+.bgc-game-card.blade-card .bgc-play-pill {
+  background: linear-gradient(180deg, #f472b6 0%, #db2777 100%);
+  box-shadow: 0 3px 0 #9d174d;
+}
+
+.bgc-picker-foot {
+  margin-top: 12px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #7c6b58;
+  text-align: center;
+}
+
+/* Blade String Slicer full-stage container */
+#blade-stage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 55;
+  display: none;
+  flex-direction: column;
+  background: #06070c;
+  color: #f8fafc;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+#blade-stage-overlay.open {
+  display: flex;
+}
+.blade-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+  gap: 8px;
+  background: linear-gradient(180deg, rgba(15, 18, 32, 0.96) 0%, rgba(6, 7, 12, 0.2) 100%);
+  z-index: 2;
+}
+.blade-hud-btn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.blade-hud-btn:active {
+  background: rgba(255, 255, 255, 0.18);
+}
+.blade-hud-center {
+  text-align: center;
+  flex: 1;
+  min-width: 0;
+}
+.blade-hud-lvl {
+  font-size: 13px;
+  font-weight: 800;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.blade-hud-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+#blade-canvas {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.blade-result-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 6, 12, 0.78);
+  backdrop-filter: blur(5px);
+  padding: 18px;
+}
+.blade-result-backdrop.open {
+  display: flex;
+}
+.blade-result-card {
+  width: 100%;
+  max-width: 330px;
+  background: linear-gradient(180deg, #171a2b 0%, #0f1220 100%);
+  border: 1.5px solid #4c3f7a;
+  border-radius: 20px;
+  padding: 20px 18px;
+  text-align: center;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+}
+.blade-result-title {
+  font-size: 21px;
+  font-weight: 900;
+  color: #fff;
+}
+.blade-result-stars {
+  font-size: 30px;
+  letter-spacing: 6px;
+  margin: 8px 0;
+  color: #fbbf24;
+}
+.blade-result-stats {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.6;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  padding: 10px;
+  margin: 10px 0 14px;
+}
+.blade-result-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.blade-res-btn {
+  border: none;
+  border-radius: 12px;
+  padding: 10px 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff;
+  cursor: pointer;
+  background: #334155;
+}
+.blade-res-btn.primary {
+  grid-column: span 2;
+  background: linear-gradient(180deg, #f472b6 0%, #db2777 100%);
+  box-shadow: 0 3px 0 #9d174d;
+}
+.blade-res-btn.sand {
+  background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+}
