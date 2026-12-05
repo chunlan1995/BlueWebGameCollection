@@ -1,14 +1,22 @@
-# 流沙滑块消消乐 (Sand Block Puzzle H5)
+# BlueWebGameCollection
 
-纯静态 HTML5 + Canvas 2D 物理流沙益智游戏（内置 10 大章节 100 关原创绘本彩砂插画、无缝木琴欢快背景音乐、SIV 防篡改加密存档码与自定义传图造关），可直接通过 [GitHub Pages](https://docs.github.com/en/pages/quickstart) 零成本免审托管，手机微信、Safari、Chrome 与电脑浏览器点开即玩。
+一个专注于**收纳各种各样的小游戏玩法，并将其转换为闯关游戏**的 H5 网页小游戏合集仓库。无需下载安装，打开浏览器即可在手机与桌面端直接畅玩。
 
-## 1 分钟上线步骤
+## 项目理念
 
-1. 在 GitHub 新建一个公开仓库（Public），例如 `sand-block-puzzle`。
-2. 上传并推送本目录全部文件：
-   - **方式 A（双击脚本一键推送）**：在解压目录双击 `deploy_github_pages.bat`，粘贴仓库地址回车即可自动推送到 `main` 分支。
-   - **方式 B（网页拖拽上传）**：在新建仓库页面点击 `uploading an existing file`，将本目录下的 `index.html`、`audio`、`manifest.json`、`icon.svg`、`.nojekyll` 拖入并点击 `Commit changes`。
-3. 开启 [GitHub Pages 发布源](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)：
-   - 进入仓库 **Settings -> Pages**。
-   - 若使用脚本推送了 `.github/workflows/deploy-pages.yml`，将 **Source** 设为 **GitHub Actions**；若通过网页直接拖拽上传，将 **Source** 设为 **Deploy from a branch**（分支选 `main` / `/(root)`）并点击 **Save**。
-4. 等待约 30–60 秒后，即可直接访问 `https://<你的用户名>.github.io/sand-block-puzzle/`（手机端打开链接或发到微信聊天框均可全屏畅玩，通关支持原生 H5 一键邀请好友，道具全局每 5 分钟离线/在线自动补充并同步至加密存档码）。
+- **多元玩法收纳**：持续收集、复刻并打磨各类有趣且易上手的休闲、益智、物理、动作等小游戏玩法。
+- **全面闯关化改造**：将原本偏向单局或无尽模式的小游戏机制，转化为结构化的闯关体验——引入清晰的过关目标、渐进式难度曲线、特色关卡机制、辅助道具与进度存档，让每一次游玩都有明确的推进感与成就感。
+- **轻量化 Web 体验**：基于原生 HTML5 / Canvas / Web Audio 构建，加载迅速，适配移动端触控与桌面端操作，支持通过 GitHub Pages 直接访问或作为 PWA 添加到主屏幕。
+
+## 已收录游戏
+
+| 游戏名称 | 核心玩法与闯关改造 | 状态 |
+| :--- | :--- | :--- |
+| **流沙滑块消消乐** | 结合经典方块拼接与流沙颗粒物理，通过左右连通消除并改造为多关卡递进闯关模式（当前主入口 `index.html`） | 已上线 |
+| *更多玩法筹备中* | 持续收纳新的小游戏原型并重构为闯关制 | 规划中 |
+
+## 在线游玩与部署
+
+- **GitHub Pages 在线访问**：`https://chunlan1995.github.io/BlueWebGameCollection/`
+- **本地运行**：克隆仓库后直接用浏览器打开 `index.html`，或使用任意本地静态服务器启动。
+- **快捷部署**：可使用根目录下的 `deploy_github_pages.bat`（Windows）或 `deploy_github_pages.sh`（macOS / Linux）快速推送更新。
