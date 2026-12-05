@@ -1195,11 +1195,16 @@ function compileSandGridOnDims(sandSource, w, h, layoutObj) {
           const c = sim[r0 + x];
           if (!c) continue;
           if (!sim[r1 + x]) { sim[r1 + x] = c; sim[r0 + x] = 0; moved = true; continue; }
-          const da = ((x + y + parity) & 1) === 0 ? -1 : 1, db = -da;
-          if (x+da>=0 && x+da<w && !sim[r1+x+da]) { sim[r1+x+da]=c; sim[r0+x]=0; moved=true; continue; }
-          if (x+db>=0 && x+db<w && !sim[r1+x+db]) { sim[r1+x+db]=c; sim[r0+x]=0; moved=true; continue; }
-          if (x+2*da>=0 && x+2*da<w && !sim[r0+x+da] && !sim[r1+x+2*da]) { sim[r1+x+2*da]=c; sim[r0+x]=0; moved=true; continue; }
-          if (x+2*db>=0 && x+2*db<w && !sim[r0+x+db] && !sim[r1+x+2*db]) { sim[r1+x+2*db]=c; sim[r0+x]=0; moved=true; }
+          if (step % 3 === 0 && y + 3 < h) {
+            const da = ((x + y + parity) & 1) === 0 ? -1 : 1, db = -da;
+            const r2 = (y + 2) * w, r3 = (y + 3) * w;
+            if (x + da >= 0 && x + da < w && !sim[r0 + x + da] && !sim[r1 + x + da] && !sim[r2 + x + da] && !sim[r3 + x + da]) {
+              sim[r1 + x + da] = c; sim[r0 + x] = 0; moved = true; continue;
+            }
+            if (x + db >= 0 && x + db < w && !sim[r0 + x + db] && !sim[r1 + x + db] && !sim[r2 + x + db] && !sim[r3 + x + db]) {
+              sim[r1 + x + db] = c; sim[r0 + x] = 0; moved = true;
+            }
+          }
         }
       }
       if (!moved) break;
@@ -3017,6 +3022,9 @@ const { SaveManager, formatNowTime, encodeSandRLE, decodeSandRLE } = __useMod('s
 const GAME_TITLE = '流沙滑块消消乐';
 const MIN_SHARE_DURATION_MS = 600;
 const STAR2_MULT = 1.65;
+const SUCTION_BASE_HEIGHT = 9;   // 基础满速吸附高度：9 像素
+const SUCTION_SEEP_EXTRA = 6;    // 混沙微孔渗透额外高度：+6 像素（总深至 15 行）
+const SUCTION_EDGE_PAD = 4;      // 列边缘横向放宽：左右各 ±4 粒沙
 
 // ============================================================================
 // EXACT SINGLE-LOOP POLYOMINO BOUNDARY TRACER (SUPPORTS CONVEX + CONCAVE L/T)
@@ -4004,20 +4012,63 @@ class MiniGameEngine {
 
   stepSandGravity() {
     const st = this.state, sand = this.sandGrid, shade = this.sandShade;
+    // Phase 1: 6x crisp pure-vertical gravity cascade (mid-air grains drop straight down without horizontal scatter)
     for (let s = 0; s < 6; s++) {
-      st.parity ^= 1;
-      const lf = st.parity === 0;
       for (let y = SAND_H - 2; y >= 0; y--) {
         const r0 = y * SAND_W, r1 = (y + 1) * SAND_W;
-        for (let i = 0; i < SAND_W; i++) {
-          const x = lf ? i : (SAND_W - 1 - i), idx = r0 + x, c = sand[idx];
-          if (!c) continue;
-          if (!sand[r1 + x]) { sand[r1 + x] = c; shade[r1 + x] = shade[idx]; sand[idx] = 0; continue; }
-          const da = ((x + y + st.parity) & 1) === 0 ? -1 : 1, db = -da;
-          if (x+da>=0 && x+da<SAND_W && !sand[r1+x+da]) { sand[r1+x+da]=c; shade[r1+x+da]=shade[idx]; sand[idx]=0; continue; }
-          if (x+db>=0 && x+db<SAND_W && !sand[r1+x+db]) { sand[r1+x+db]=c; shade[r1+x+db]=shade[idx]; sand[idx]=0; continue; }
-          if (x+2*da>=0 && x+2*da<SAND_W && !sand[r0+x+da] && !sand[r1+x+2*da]) { sand[r1+x+2*da]=c; shade[r1+x+2*da]=shade[idx]; sand[idx]=0; continue; }
-          if (x+2*db>=0 && x+2*db<SAND_W && !sand[r0+x+db] && !sand[r1+x+2*db]) { sand[r1+x+2*db]=c; shade[r1+x+2*db]=shade[idx]; sand[idx]=0; }
+        for (let x = 0; x < SAND_W; x++) {
+          const idx = r0 + x, c = sand[idx];
+          if (c && !sand[r1 + x]) {
+            sand[r1 + x] = c;
+            shade[r1 + x] = shade[idx];
+            sand[idx] = 0;
+          }
+        }
+      }
+    }
+
+    // Phase 2: Compute contiguous floor-grounded height per column so airborne sheets fall 100% vertically intact,
+    //          and ONLY truly grounded sand piles slump organically along steep cliffs!
+    if (!this._groundedTopY) this._groundedTopY = new Int16Array(SAND_W);
+    const gTop = this._groundedTopY;
+    for (let x = 0; x < SAND_W; x++) {
+      let gy = SAND_H;
+      while (gy > 0 && sand[(gy - 1) * SAND_W + x] !== 0) gy--;
+      gTop[x] = gy;
+    }
+
+    st.parity ^= 1;
+    const lf = st.parity === 0;
+    for (let y = SAND_H - 3; y >= 0; y--) {
+      const r0 = y * SAND_W;
+      const r1 = (y + 1) * SAND_W;
+      const r2 = (y + 2) * SAND_W;
+      for (let i = 0; i < SAND_W; i++) {
+        const x = lf ? i : (SAND_W - 1 - i);
+        if (y < gTop[x]) continue; // Airborne above an air pocket -> fall 100% vertically without shedding!
+        const idx = r0 + x;
+        const c = sand[idx];
+        if (!c) continue;
+        const belowCid = sand[r1 + x];
+        if (!belowCid) continue;
+
+        const da = ((x + y + st.parity) & 1) === 0 ? -1 : 1;
+        const dirs = [da, -da];
+        for (let dIdx = 0; dIdx < 2; dIdx++) {
+          const nx = x + dirs[dIdx];
+          if (nx < 0 || nx >= SAND_W) continue;
+          if (sand[r0 + nx] || sand[r1 + nx] || sand[r2 + nx]) continue;
+
+          const dropH = gTop[nx] - y;
+          const neighborTopCid = gTop[nx] < SAND_H ? sand[gTop[nx] * SAND_W + nx] : c;
+          const isSameColorDune = (belowCid === c && neighborTopCid === c);
+          if ((isSameColorDune && dropH >= 3) || dropH >= 6) {
+            sand[r1 + nx] = c;
+            shade[r1 + nx] = shade[idx];
+            sand[idx] = 0;
+            gTop[nx] = Math.min(gTop[nx], y + 1);
+            break;
+          }
         }
       }
     }
@@ -4039,24 +4090,45 @@ class MiniGameEngine {
       p.sucking = false;
       if (p.clearing || p.filled >= p.capacity) continue;
       const topCols = [];
-      for (const [rx, ry] of p.relCells) {
-        if (p.gy + ry === 0) {
-          topCols.push(p.gx + rx);
-          st.activeSuctionCols[p.gx + rx] = 1;
+      if (p.gy === 0) {
+        const seenCol = new Uint8Array(GRID_COLS);
+        for (const [rx, ry] of p.relCells) {
+          const col = p.gx + rx;
+          if (col < 0 || col >= GRID_COLS || seenCol[col]) continue;
+          let skyBlocked = false;
+          for (let checkY = 0; checkY < ry && !skyBlocked; checkY++) {
+            for (const other of st.pieces) {
+              if (other === p || other.clearing) continue;
+              if (other.relCells.some(([orx, ory]) => other.gx + orx === col && other.gy + ory === checkY)) {
+                skyBlocked = true;
+                break;
+              }
+            }
+          }
+          if (!skyBlocked) {
+            seenCol[col] = 1;
+            topCols.push(col);
+            st.activeSuctionCols[col] = 1;
+          }
         }
       }
       if (!topCols.length) { p.dryFrames = 0; continue; }
 
-      const maxPerFrame = Math.min(p.capacity - p.filled, topCols.length * (magnetActive ? 92 : 72));
+      const maxPerFrame = Math.min(p.capacity - p.filled, topCols.length * (magnetActive ? 92 : 76));
       let absorbed = 0;
 
       if (!magnetActive) {
-        const minSuctionY = Math.max(0, SAND_H - 3);
+        const minBaseY = Math.max(0, SAND_H - SUCTION_BASE_HEIGHT);
+        const minSeepY = Math.max(0, SAND_H - (SUCTION_BASE_HEIGHT + SUCTION_SEEP_EXTRA));
+
+        // Pass 1: Full-speed base suction band (9px) + ±4 grain column edge softening
         for (const col of topCols) {
           if (absorbed >= maxPerFrame) break;
-          for (let y = SAND_H - 1; y >= minSuctionY && absorbed < maxPerFrame; y--) {
+          const x0 = Math.max(0, col * GRAINS_PER_COL - SUCTION_EDGE_PAD);
+          const x1 = Math.min(SAND_W - 1, (col + 1) * GRAINS_PER_COL - 1 + SUCTION_EDGE_PAD);
+          for (let y = SAND_H - 1; y >= minBaseY && absorbed < maxPerFrame; y--) {
             const rOff = y * SAND_W;
-            for (let x = col * GRAINS_PER_COL; x < (col + 1) * GRAINS_PER_COL && absorbed < maxPerFrame; x++) {
+            for (let x = x0; x <= x1 && absorbed < maxPerFrame; x++) {
               const idx = rOff + x;
               if (this.sandGrid[idx] === p.colorId) {
                 this.sandGrid[idx] = 0;
@@ -4067,9 +4139,39 @@ class MiniGameEngine {
                     x: g.sandX + ((x + 0.5) / SAND_W) * g.sandW,
                     y: g.sandY + ((y + 0.5) / SAND_H) * g.sandH,
                     tx: g.gridX + (col + 0.28 + Math.random() * 0.44) * g.cellW,
-                    ty: g.gridY + (0.38 + Math.random() * 0.36) * g.cellH,
+                    ty: g.gridY + ((p.relCells.find(([rx]) => p.gx + rx === col)?.[1] || 0) + 0.38 + Math.random() * 0.36) * g.cellH,
                     t: 0, speed: 6.2, rgb: ID_TO_RGB[p.colorId]
                   });
+                }
+              }
+            }
+          }
+        }
+
+        // Pass 2: Mixed-sand porous seepage (+6px up to 15 rows) when base band is blocked by hetero-color crust
+        if (absorbed === 0 && SUCTION_SEEP_EXTRA > 0 && p.filled < p.capacity) {
+          const maxSeep = Math.min(p.capacity - p.filled, topCols.length * 18);
+          for (const col of topCols) {
+            if (absorbed >= maxSeep) break;
+            const x0 = Math.max(0, col * GRAINS_PER_COL - SUCTION_EDGE_PAD);
+            const x1 = Math.min(SAND_W - 1, (col + 1) * GRAINS_PER_COL - 1 + SUCTION_EDGE_PAD);
+            for (let y = minBaseY - 1; y >= minSeepY && absorbed < maxSeep; y--) {
+              const rOff = y * SAND_W;
+              for (let x = x0; x <= x1 && absorbed < maxSeep; x++) {
+                const idx = rOff + x;
+                if (this.sandGrid[idx] === p.colorId) {
+                  this.sandGrid[idx] = 0;
+                  absorbed++; p.filled++; st.clearedGrains++;
+                  st.activeSuctionCols[col] = 2;
+                  if (st.streamParticles.length < 130 && (absorbed % 5 === 0)) {
+                    st.streamParticles.push({
+                      x: g.sandX + ((x + 0.5) / SAND_W) * g.sandW,
+                      y: g.sandY + ((y + 0.5) / SAND_H) * g.sandH,
+                      tx: g.gridX + (col + 0.28 + Math.random() * 0.44) * g.cellW,
+                      ty: g.gridY + ((p.relCells.find(([rx]) => p.gx + rx === col)?.[1] || 0) + 0.38 + Math.random() * 0.36) * g.cellH,
+                      t: 0, speed: 6.2, rgb: ID_TO_RGB[p.colorId]
+                    });
+                  }
                 }
               }
             }
@@ -4576,13 +4678,17 @@ class MiniGameEngine {
     if (!active.length) return;
 
     const avail = {};
-    const minHintY = Math.max(0, SAND_H - 3);
+    const minBaseY = Math.max(0, SAND_H - SUCTION_BASE_HEIGHT);
+    const minHintY = Math.max(0, SAND_H - (SUCTION_BASE_HEIGHT + SUCTION_SEEP_EXTRA));
     for (let y = minHintY; y < SAND_H; y++) {
       const rOff = y * SAND_W;
+      const wFactor = y >= minBaseY ? 3 : 1;
       for (let col = 0; col < GRID_COLS; col++) {
-        for (let x = col * GRAINS_PER_COL; x < (col + 1) * GRAINS_PER_COL; x++) {
+        const x0 = Math.max(0, col * GRAINS_PER_COL - SUCTION_EDGE_PAD);
+        const x1 = Math.min(SAND_W - 1, (col + 1) * GRAINS_PER_COL - 1 + SUCTION_EDGE_PAD);
+        for (let x = x0; x <= x1; x++) {
           const cid = this.sandGrid[rOff + x];
-          if (cid) avail[`${cid}_${col}`] = (avail[`${cid}_${col}`] || 0) + 1;
+          if (cid) avail[`${cid}_${col}`] = (avail[`${cid}_${col}`] || 0) + wFactor;
         }
       }
     }
@@ -4625,9 +4731,17 @@ class MiniGameEngine {
               for (let j = 0; j < active.length; j++) {
                 const jx = npos[j] >> 3, jy = npos[j] & 7;
                 let jg = 0, jt = false;
+                const seenHintCol = jy === 0 ? new Uint8Array(7) : null;
                 for (const [rx, ry] of active[j].relCells) {
                   sc += (jy + ry) * 16;
-                  if (jy + ry === 0) { jt = true; jg += avail[`${active[j].colorId}_${jx + rx}`] || 0; }
+                  if (jy === 0) {
+                    const hc = jx + rx;
+                    if (hc >= 0 && hc < 7 && !seenHintCol[hc]) {
+                      seenHintCol[hc] = 1;
+                      jt = true;
+                      jg += avail[`${active[j].colorId}_${hc}`] || 0;
+                    }
+                  }
                 }
                 if (jt && jg > 0) { if (npos[j] !== initPos[j]) movedGain += jg; sc += 4000 + jg * 250; }
                 else if (jt) sc -= 350;
