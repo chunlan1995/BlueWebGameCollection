@@ -570,12 +570,36 @@
       this.canvas = el.querySelector('#blade-canvas');
       this.ctx = this.canvas.getContext('2d');
 
-      el.querySelector('#blade-btn-back').addEventListener('click', () => this.close(true));
-      el.querySelector('#blade-btn-restart').addEventListener('click', () => this.startLevel(this.levelIndex));
-      el.querySelector('#blade-btn-bgm').addEventListener('click', () => {
+      // Isolate Blade overlay & HUD events from underlying Map/Sand canvas and Blade gameplay canvas
+      ['touchstart', 'mousedown', 'wheel'].forEach((ev) => {
+        el.addEventListener(ev, (e) => e.stopPropagation());
+      });
+      const hudEl = el.querySelector('.blade-hud');
+      if (hudEl) {
+        ['touchstart', 'mousedown'].forEach((ev) => {
+          hudEl.addEventListener(ev, (e) => e.stopPropagation());
+        });
+      }
+      const resBackdrop = el.querySelector('#blade-result-backdrop');
+      if (resBackdrop) {
+        ['touchstart', 'mousedown'].forEach((ev) => {
+          resBackdrop.addEventListener(ev, (e) => e.stopPropagation());
+        });
+      }
+
+      el.querySelector('#blade-btn-back').addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.close(true);
+      });
+      el.querySelector('#blade-btn-restart').addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.startLevel(this.levelIndex);
+      });
+      el.querySelector('#blade-btn-bgm').addEventListener('click', (e) => {
+        e.stopPropagation();
         const eng = window.SandBlockGame && window.SandBlockGame.engine;
         if (!eng || !eng.sfx) return;
-        if (typeof eng.sfx.setBgmBank === 'function') eng.sfx.setBgmBank('blade');
+        if (typeof eng.sfx.setBgmBank === 'function') eng.sfx.setBgmBank('blade', false);
         const res = eng.sfx.cycleMusicTrack();
         this.syncBgmButton();
         if (res && res.label && this.state) this.addPopup(res.label, '#fbbf24');
@@ -650,8 +674,8 @@
         eng.modal = null;
         eng.state.paused = true;
         eng.sfx.setSandFlow(0);
-        if (typeof eng.sfx.setBgmBank === 'function') eng.sfx.setBgmBank('blade');
-        eng.sfx.startBgm();
+        if (typeof eng.sfx.setBgmBank === 'function') eng.sfx.setBgmBank('blade', true);
+        else eng.sfx.startBgm();
       }
       this.syncBgmButton();
       this.overlay.classList.add('open');
@@ -687,6 +711,9 @@
         eng.modal = null;
         eng.screen = 'map';
         eng.state.paused = true;
+        if (window.BlueGameCollection && typeof window.BlueGameCollection.syncOuterTheme === 'function') {
+          window.BlueGameCollection.syncOuterTheme(window.BlueGameCollection.getActiveTab(), true);
+        }
       }
     }
 
