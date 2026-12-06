@@ -434,3 +434,46 @@
   color: #94a3b8;
   margin-top: 2px;
 }
+
+/* Dynamic Outer Shell Theme for Dark/Cyber Games (e.g. Blade String Slicer) */
+html, body, #stage-wrap {
+  transition: background 0.28s ease, box-shadow 0.28s ease;
+}
+body[data-bgc-theme="blade"] {
+  background: radial-gradient(circle at 50% 20%, #261645 0%, #0d0f1e 65%, #05060b 100%) !important;
+}
+body[data-bgc-theme="blade"] #stage-wrap {
+  background: #080a14 !important;
+}
+@media (min-width: 541px) {
+  body[data-bgc-theme="blade"] #stage-wrap {
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78), 0 0 0 5px rgba(139, 92, 246, 0.55), 0 0 32px rgba(236, 72, 153, 0.26) !important;
+  }
+}
+body[data-bgc-theme="blade"] #code-modal-card {
+  background: linear-gradient(180deg, #171a2d 0%, #0e101d 100%);
+  border-color: #6d52a8;
+  color: #f8fafc;
+}
+body[data-bgc-theme="blade"] #code-modal-title {
+  color: #f8fafc;
+}
+body[data-bgc-theme="blade"] #code-modal-hint {
+  color: #cbd5e1;
+}
+body[data-bgc-theme="blade"] #code-text-input {
+  background: #0b0d18;
+  border-color: #4c3f7a;
+  color: #f8fafc;
+}
+.blade-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.blade-hud-btn.bgm-btn {
+  padding: 6px 8px;
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.35);
+}

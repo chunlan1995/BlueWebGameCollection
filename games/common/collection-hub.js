@@ -63,8 +63,113 @@
     if (targetSlot) {
       targetSlot.lastSelectedTab = valid;
     }
+    syncOuterTheme(valid);
     return valid;
   }
+
+  function syncOuterTheme(tabId) {
+    const g = tabId && tabId !== 'all' ? getGameById(tabId) : null;
+    const themeName = (g && g.darkTheme) ? g.id : 'default';
+    if (typeof document !== 'undefined' && document.body && document.body.dataset) {
+      document.body.dataset.bgcTheme = themeName;
+    }
+    const eng = getEngine();
+    if (eng && eng.sfx && typeof eng.sfx.setBgmBank === 'function') {
+      const bankId = (g && Array.isArray(g.bgmTracks) && g.bgmTracks.length) ? g.id : 'default';
+      eng.sfx.setBgmBank(bankId);
+    }
+  }
+
+  function drawDarkCabinet(ctx, eng, x, y, w, h, r = 16) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    eng.roundRect(ctx, x + 1, y + 6, w - 2, h, r);
+    ctx.fill();
+    const bg = ctx.createLinearGradient(x, y, x, y + h);
+    bg.addColorStop(0, '#1d1c36');
+    bg.addColorStop(0.55, '#141629');
+    bg.addColorStop(1, '#0e1020');
+    ctx.fillStyle = bg;
+    eng.roundRect(ctx, x, y, w, h, r);
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#6d52a8';
+    ctx.stroke();
+    // Subtle top neon highlight
+    ctx.strokeStyle = 'rgba(236, 72, 153, 0.32)';
+    ctx.lineWidth = 1;
+    eng.roundRect(ctx, x + 2, y + 2, w - 4, h - 4, Math.max(4, r - 2));
+    ctx.stroke();
+    // Corner neon rivets
+    const pins = [[x + 8, y + 8], [x + w - 8, y + 8], [x + 8, y + h - 8], [x + w - 8, y + h - 8]];
+    for (const [px, py] of pins) {
+      ctx.beginPath();
+      ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ec4899';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawDarkButton(ctx, eng, x, y, w, h, r = 10, variant = 'slate') {
+    const palettes = {
+      slate:   { lip: '#090b16', top: '#262947', bot: '#181b32', border: '#55478a' },
+      magenta: { lip: '#831843', top: '#f472b6', bot: '#db2777', border: '#f9a8d4' },
+      amber:   { lip: '#78350f', top: '#fbbf24', bot: '#d97706', border: '#fde68a' },
+      violet:  { lip: '#3b0764', top: '#7c3aed', bot: '#5b21b6', border: '#c4b5fd' },
+      muted:   { lip: '#0f1220', top: '#1d2133', bot: '#151828', border: '#334155' }
+    };
+    const p = palettes[variant] || palettes.slate;
+    ctx.save();
+    ctx.fillStyle = p.lip;
+    eng.roundRect(ctx, x, y + 2.5, w, h, r);
+    ctx.fill();
+    const g = ctx.createLinearGradient(x, y, x, y + h);
+    g.addColorStop(0, p.top);
+    g.addColorStop(1, p.bot);
+    ctx.fillStyle = g;
+    eng.roundRect(ctx, x, y, w, h, r);
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = p.border;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawDarkAmbientBackdrop(ctx, eng) {
+    ctx.save();
+    const bg = ctx.createLinearGradient(0, 0, 0, eng.H);
+    bg.addColorStop(0, '#0c0e1c');
+    bg.addColorStop(0.5, '#121024');
+    bg.addColorStop(1, '#070812');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, eng.W, eng.H);
+
+    // Subtle radial neon glow behind top & bottom
+    const g1 = ctx.createRadialGradient(eng.W * 0.2, eng.H * 0.16, 10, eng.W * 0.2, eng.H * 0.16, eng.W * 0.72);
+    g1.addColorStop(0, 'rgba(139, 92, 246, 0.22)');
+    g1.addColorStop(1, 'rgba(139, 92, 246, 0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, eng.W, eng.H);
+
+    const g2 = ctx.createRadialGradient(eng.W * 0.84, eng.H * 0.82, 10, eng.W * 0.84, eng.H * 0.82, eng.W * 0.65);
+    g2.addColorStop(0, 'rgba(236, 72, 153, 0.16)');
+    g2.addColorStop(1, 'rgba(236, 72, 153, 0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, eng.W, eng.H);
+
+    // Subtle diagonal cyber-blade light streaks
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+    ctx.lineWidth = 2;
+    for (let i = -1; i < 6; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * 95, 0);
+      ctx.lineTo(i * 95 + 140, eng.H);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
 
   function ensureParallelStore(slot) {
     if (!slot) return {};
@@ -550,15 +655,17 @@
     const activeGame = curTab === 'all' ? null : getGameById(curTab);
     const frontierIdx = this.saves.getFrontierIndex(slot);
 
+    const isDarkUI = !!(activeGame && activeGame.darkTheme);
     const padX = 12;
     const cardW = this.W - padX * 2;
     let curY = this.topSafe;
 
-    // 1. Dynamic Header Card (Global + Active Game Actions)
+    // 1. Dynamic Header Card (Theme-Aware Global + Active Game Actions)
     const headH = 56;
-    this.drawStorybookCabinet(ctx, padX, curY, cardW, headH, 16);
+    if (isDarkUI) drawDarkCabinet(ctx, this, padX, curY, cardW, headH, 16);
+    else this.drawStorybookCabinet(ctx, padX, curY, cardW, headH, 16);
 
-    ctx.fillStyle = activeGame && activeGame.darkTheme ? '#1e1b30' : '#fef3c7';
+    ctx.fillStyle = isDarkUI ? 'rgba(236, 72, 153, 0.2)' : '#fef3c7';
     this.roundRect(ctx, padX + 9, curY + 9, 38, 38, 11);
     ctx.fill();
     ctx.lineWidth = 1.4;
@@ -579,21 +686,22 @@
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#3f2310';
+    ctx.fillStyle = isDarkUI ? '#f8fafc' : '#3f2310';
     ctx.font = `900 ${maxTitleW < 115 ? 12.5 : 14}px sans-serif`;
     ctx.fillText(activeGame ? activeGame.name : '万关多玩法合集', padX + 54, curY + 19, maxTitleW);
 
     const headStars = activeGame ? ((stats.byGame[activeGame.id] && stats.byGame[activeGame.id].stars) || 0) : stats.totalStarsSum;
     const headMaxStars = activeGame ? (stats.totalLevels * 3) : stats.maxStarsSum;
     this.drawStar(ctx, padX + 60, curY + 38, 6.0, true);
-    ctx.fillStyle = '#9a4d18';
+    ctx.fillStyle = isDarkUI ? '#fbbf24' : '#9a4d18';
     ctx.font = 'bold 11.5px sans-serif';
     ctx.fillText(`${headStars} / ${headMaxStars}`, padX + 71, curY + 38.5);
 
     // Save button (always shown)
-    this.drawTactileButton(ctx, saveX, curY + 12, btnW, btnH, 10, 'cream');
+    if (isDarkUI) drawDarkButton(ctx, this, saveX, curY + 12, btnW, btnH, 10, 'slate');
+    else this.drawTactileButton(ctx, saveX, curY + 12, btnW, btnH, 10, 'cream');
     this.drawVectorIcon(ctx, 'save', saveX + 14, curY + 28, 6.2);
-    ctx.fillStyle = '#3f2310';
+    ctx.fillStyle = isDarkUI ? '#f1f5f9' : '#3f2310';
     ctx.font = 'bold 11.5px sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText('存档', saveX + 25, curY + 28.5);
@@ -602,8 +710,8 @@
     // Dynamic per-game header action (e.g., Sand: 传图, Blade: 图鉴)
     if (hasExtra) {
       const act = extraActions[0];
-      const theme = activeGame && activeGame.darkTheme ? 'amber' : 'cream';
-      this.drawTactileButton(ctx, extraX, curY + 12, btnW, btnH, 10, theme);
+      if (isDarkUI) drawDarkButton(ctx, this, extraX, curY + 12, btnW, btnH, 10, 'violet');
+      else this.drawTactileButton(ctx, extraX, curY + 12, btnW, btnH, 10, 'cream');
       if (act.iconType) {
         this.drawVectorIcon(ctx, act.iconType, extraX + 14, curY + 28, 6.2);
       } else {
@@ -611,7 +719,7 @@
         ctx.font = '13px sans-serif';
         ctx.fillText(act.icon || '✨', extraX + 14, curY + 28.5);
       }
-      ctx.fillStyle = '#3f2310';
+      ctx.fillStyle = isDarkUI ? '#ffffff' : '#3f2310';
       ctx.font = 'bold 11.5px sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(act.label || '功能', extraX + 25, curY + 28.5);
@@ -619,7 +727,8 @@
     }
 
     // Sound button (always shown)
-    this.drawTactileButton(ctx, sndX, curY + 12, sndW, btnH, 10, 'cream');
+    if (isDarkUI) drawDarkButton(ctx, this, sndX, curY + 12, sndW, btnH, 10, 'slate');
+    else this.drawTactileButton(ctx, sndX, curY + 12, sndW, btnH, 10, 'cream');
     this.drawVectorIcon(ctx, this.sfx.muted ? 'music-off' : 'music-on', sndX + sndW * 0.5 - (this.sfx.muted ? 0 : 1.5), curY + 28 - (this.sfx.muted ? 0 : 1.2), 7.2);
     this.drawMusicTrackBadge(ctx, sndX, curY + 12, sndW, btnH);
     this.addHit('map-snd', sndX, curY + 12, sndW, btnH, 'toggle-sound', null, 2);
@@ -684,20 +793,20 @@
           this.drawTactileButton(ctx, tx, curY, tabW, tabBarH, 11, 'amber');
         }
       } else {
-        ctx.fillStyle = 'rgba(255, 250, 241, 0.85)';
+        ctx.fillStyle = isDarkUI ? 'rgba(24, 27, 48, 0.86)' : 'rgba(255, 250, 241, 0.85)';
         this.roundRect(ctx, tx, curY, tabW, tabBarH, 11);
         ctx.fill();
         ctx.lineWidth = 1.2;
-        ctx.strokeStyle = '#e0c094';
+        ctx.strokeStyle = isDarkUI ? '#3e3566' : '#e0c094';
         ctx.stroke();
       }
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = isSelected ? (t.darkTheme ? '#f8fafc' : '#3f2310') : '#785636';
+      ctx.fillStyle = isSelected ? (t.darkTheme ? '#f8fafc' : '#3f2310') : (isDarkUI ? '#cbd5e1' : '#785636');
       ctx.font = isSelected ? '900 11.5px sans-serif' : 'bold 11px sans-serif';
       ctx.fillText(`${t.icon} ${t.shortName}`, tx + tabW * 0.5, curY + 12.5, tabW - 8);
 
-      ctx.fillStyle = isSelected ? (t.darkTheme ? '#fbbf24' : '#9a3412') : '#a3774c';
+      ctx.fillStyle = isSelected ? (t.darkTheme ? '#fbbf24' : '#9a3412') : (isDarkUI ? '#94a3b8' : '#a3774c');
       ctx.font = 'bold 9.5px sans-serif';
       ctx.fillText(`★${t.stars}`, tx + tabW * 0.5, curY + 25.5, tabW - 8);
 
@@ -716,23 +825,25 @@
     const curChMaxStars = curChLen * 3 * (curTab === 'all' ? stats.gameCount : 1);
     const curChTitle = getChapterDisplayName(curCh, curTab);
 
-    this.drawTactileButton(ctx, padX, curY, ddW, ddH, 12, this.chapterDropdownOpen ? 'amber' : 'cream');
+    if (isDarkUI) drawDarkButton(ctx, this, padX, curY, ddW, ddH, 12, this.chapterDropdownOpen ? 'violet' : 'slate');
+    else this.drawTactileButton(ctx, padX, curY, ddW, ddH, 12, this.chapterDropdownOpen ? 'amber' : 'cream');
     this.drawVectorIcon(ctx, 'map', padX + 16, curY + ddH * 0.5, 6.0);
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#3f2310';
+    ctx.fillStyle = isDarkUI ? '#f8fafc' : '#3f2310';
     ctx.font = 'bold 12px sans-serif';
     ctx.fillText(curChTitle, padX + 27, curY + ddH * 0.5 + 0.5, Math.max(80, ddW - 118));
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#b45309';
+    ctx.fillStyle = isDarkUI ? '#fbbf24' : '#b45309';
     ctx.font = 'bold 11px sans-serif';
     ctx.fillText(`★${curChStars}/${curChMaxStars} ${this.chapterDropdownOpen ? '▲' : '▼'}`, padX + ddW - 10, curY + ddH * 0.5 + 0.5);
     this.addHit('dd-bar', padX, curY, ddW, ddH, 'toggle-dd', null, 5);
 
     const jumpX = padX + ddW + 6;
-    this.drawTactileButton(ctx, jumpX, curY, jumpW, ddH, 12, 'cream');
+    if (isDarkUI) drawDarkButton(ctx, this, jumpX, curY, jumpW, ddH, 12, 'slate');
+    else this.drawTactileButton(ctx, jumpX, curY, jumpW, ddH, 12, 'cream');
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#3f2310';
+    ctx.fillStyle = isDarkUI ? '#f8fafc' : '#3f2310';
     ctx.font = 'bold 12px sans-serif';
     ctx.fillText('跳关', jumpX + jumpW * 0.5, curY + ddH * 0.5 + 0.5);
     this.addHit('map-jump', jumpX, curY, jumpW, ddH, 'open-jump-box', null, 5);
@@ -1069,8 +1180,9 @@
     const ruleW = 58;
     const playW = cardW - ruleW - 8;
 
-    this.drawTactileButton(ctx, padX, botY, playW, botBarH, 14, 'green');
-    ctx.fillStyle = '#052e16';
+    if (isDarkUI) drawDarkButton(ctx, this, padX, botY, playW, botBarH, 14, 'magenta');
+    else this.drawTactileButton(ctx, padX, botY, playW, botBarH, 14, 'green');
+    ctx.fillStyle = isDarkUI ? '#ffffff' : '#052e16';
     ctx.font = 'bold 15px sans-serif';
     ctx.textAlign = 'center';
     const fLvl = CAMPAIGN_LEVELS[frontierIdx];
@@ -1080,8 +1192,9 @@
     ctx.fillText(playTxt, padX + playW * 0.5, botY + botBarH * 0.5 + 0.5);
     this.addHit('quick-play', padX, botY, playW, botBarH, 'quick-play', null, 2);
 
-    this.drawTactileButton(ctx, padX + playW + 8, botY, ruleW, botBarH, 14, 'cream');
-    ctx.fillStyle = '#5c3010';
+    if (isDarkUI) drawDarkButton(ctx, this, padX + playW + 8, botY, ruleW, botBarH, 14, 'slate');
+    else this.drawTactileButton(ctx, padX + playW + 8, botY, ruleW, botBarH, 14, 'cream');
+    ctx.fillStyle = isDarkUI ? '#e2e8f0' : '#5c3010';
     ctx.font = 'bold 13px sans-serif';
     ctx.fillText('玩法', padX + playW + 8 + ruleW * 0.5, botY + botBarH * 0.5 + 0.5);
     this.addHit('map-help', padX + playW + 8, botY, ruleW, botBarH, 'open-help', null, 2);
@@ -1093,11 +1206,11 @@
       this.ddMenuBox = { x: padX, y: menuY, w: cardW, h: menuH };
 
       ctx.save();
-      ctx.fillStyle = 'rgba(255, 251, 245, 0.98)';
+      ctx.fillStyle = isDarkUI ? 'rgba(15, 18, 34, 0.98)' : 'rgba(255, 251, 245, 0.98)';
       this.roundRect(ctx, padX, menuY, cardW, menuH, 15);
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = '#d99148';
+      ctx.strokeStyle = isDarkUI ? '#6d52a8' : '#d99148';
       ctx.stroke();
       ctx.clip();
 
@@ -1113,17 +1226,19 @@
         const isSel = ch.id === this.activeDropdownChapterId;
         const chTitle = getChapterDisplayName(ch, curTab);
 
-        ctx.fillStyle = isSel ? '#fde68a' : 'rgba(226, 185, 138, 0.16)';
+        ctx.fillStyle = isDarkUI
+          ? (isSel ? 'rgba(236, 72, 153, 0.28)' : 'rgba(139, 92, 246, 0.12)')
+          : (isSel ? '#fde68a' : 'rgba(226, 185, 138, 0.16)');
         this.roundRect(ctx, padX + 8, iy, cardW - 16, itemH, 9);
         ctx.fill();
 
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#3f2310';
+        ctx.fillStyle = isDarkUI ? '#f8fafc' : '#3f2310';
         ctx.font = 'bold 11.5px sans-serif';
         ctx.fillText(`${open ? '●' : '🔒'} ${chTitle} (${ch.startLevel}-${ch.endLevel})`, padX + 14, iy + itemH * 0.5, cardW - 116);
 
         ctx.textAlign = 'right';
-        ctx.fillStyle = '#b45309';
+        ctx.fillStyle = isDarkUI ? '#fbbf24' : '#b45309';
         ctx.fillText(`★${stSum}/${stMax}`, padX + cardW - 14, iy + itemH * 0.5);
 
         const cTop = Math.max(menuY, iy), cBot = Math.min(menuY + menuH, iy + itemH);
@@ -1151,9 +1266,198 @@
       return window.SandBlockGame.CAMPAIGN_LEVELS.length * 3 * Math.max(1, GAMES.length);
     };
 
-    // 2. Replace Splash & Saga Map renderers with Dual-Mode Multi-Game versions
+    // 2. Replace Splash & Saga Map renderers + Theme-Aware Ambient Backdrop
     eng.renderSplash = renderMultiGameSplash.bind(eng);
     eng.renderMapScreen = renderMultiGameMapScreen.bind(eng);
+    const origRenderAmbient = eng.renderAmbientBackdrop ? eng.renderAmbientBackdrop.bind(eng) : null;
+    eng.renderAmbientBackdrop = function (ctx) {
+      const slot = this.saves && this.saves.getActiveSlot ? this.saves.getActiveSlot() : null;
+      const curTab = getActiveTab(slot);
+      const activeGame = curTab === 'all' ? null : getGameById(curTab);
+      if (this.screen === 'map' && activeGame && activeGame.darkTheme) {
+        drawDarkAmbientBackdrop(ctx, this);
+        return;
+      }
+      if (origRenderAmbient) origRenderAmbient(ctx);
+    };
+
+    // 2b. Extensible Per-Game BGM Bank Manager on eng.sfx (supports 4+ custom WebAudio tracks per game!)
+    if (eng.sfx && !eng.sfx.__bgcBgmHooked) {
+      eng.sfx.__bgcBgmHooked = true;
+      const sfx = eng.sfx;
+      sfx.bgmBankId = 'default';
+      sfx.bankTrackIdx = {};
+
+      const origGetCurrentTrack = sfx.getCurrentTrack.bind(sfx);
+      const origStartWebBgmFallback = sfx.startWebBgmFallback.bind(sfx);
+      const origCycleMusicTrack = sfx.cycleMusicTrack.bind(sfx);
+
+      function getBankTracks(bankId) {
+        if (!bankId || bankId === 'default') return null;
+        const g = getGameById(bankId);
+        return (g && Array.isArray(g.bgmTracks) && g.bgmTracks.length) ? g.bgmTracks : null;
+      }
+
+      sfx.getCurrentTrack = function () {
+        const tracks = getBankTracks(this.bgmBankId);
+        if (tracks) {
+          const idx = (this.bankTrackIdx[this.bgmBankId] || 0) % tracks.length;
+          return tracks[idx];
+        }
+        return origGetCurrentTrack();
+      };
+
+      sfx.setBgmBank = function (bankId) {
+        const target = getBankTracks(bankId) ? bankId : 'default';
+        if (this.bgmBankId === target) return;
+        this.bgmBankId = target;
+        if (this.bgmActive && !this.muted) {
+          this.stopWebBgm();
+          if (this.bgmAudio) { try { this.bgmAudio.pause(); } catch (e) {} }
+          this.webBgmStep = 0;
+          this.startBgm();
+        }
+      };
+
+      sfx.startWebBgmFallback = function () {
+        const tracks = getBankTracks(this.bgmBankId);
+        if (!tracks) return origStartWebBgmFallback();
+        if (this.webBgmTimer || this.muted) return;
+        this.unlock();
+        if (!this.ctx) return;
+
+        const idx = (this.bankTrackIdx[this.bgmBankId] || 0) % tracks.length;
+        const p = tracks[idx];
+        this.webBgmTimer = setInterval(() => {
+          if (this.muted || !this.ctx) return;
+          try {
+            if (this.ctx.state === 'suspended' && this.ctx.resume) this.ctx.resume();
+            const t = this.ctx.currentTime;
+            const step = this.webBgmStep % p.melody.length;
+            const f = p.melody[step];
+
+            // Lead synth + shimmer octave
+            if (f > 0) {
+              const o = this.ctx.createOscillator();
+              const g = this.ctx.createGain();
+              o.type = p.waveMain || 'sawtooth';
+              o.frequency.setValueAtTime(f, t);
+              const filter = this.ctx.createBiquadFilter();
+              filter.type = 'lowpass';
+              filter.frequency.setValueAtTime(p.cutoff || 2200, t);
+              g.gain.setValueAtTime(0.044, t);
+              g.gain.exponentialRampToValueAtTime(0.0008, t + (p.noteLen || 0.19));
+              o.connect(filter); filter.connect(g); g.connect(this.ctx.destination);
+              o.start(t); o.stop(t + (p.noteLen || 0.21));
+
+              if (p.waveSub) {
+                const o2 = this.ctx.createOscillator();
+                const g2 = this.ctx.createGain();
+                o2.type = p.waveSub;
+                o2.frequency.setValueAtTime(f * (p.subMult || 2), t);
+                g2.gain.setValueAtTime(0.015, t);
+                g2.gain.exponentialRampToValueAtTime(0.0005, t + 0.1);
+                o2.connect(g2); g2.connect(this.ctx.destination);
+                o2.start(t); o2.stop(t + 0.11);
+              }
+            }
+
+            // Arpeggiated power chords
+            if (p.chords && p.chords.length && step % 4 === 0) {
+              const ch = p.chords[Math.floor(step / 8) % p.chords.length];
+              ch.forEach((cf) => {
+                const co = this.ctx.createOscillator();
+                const cg = this.ctx.createGain();
+                co.type = 'triangle';
+                co.frequency.setValueAtTime(cf, t);
+                cg.gain.setValueAtTime(0.022, t);
+                cg.gain.exponentialRampToValueAtTime(0.0006, t + 0.34);
+                co.connect(cg); cg.connect(this.ctx.destination);
+                co.start(t); co.stop(t + 0.36);
+              });
+            }
+
+            // Driving bassline
+            if (p.bass && p.bass.length && step % 2 === 0) {
+              const bf = p.bass[Math.floor(step / 2) % p.bass.length];
+              if (bf > 0) {
+                const bo = this.ctx.createOscillator();
+                const bg = this.ctx.createGain();
+                bo.type = 'sawtooth';
+                bo.frequency.setValueAtTime(bf, t);
+                const bflt = this.ctx.createBiquadFilter();
+                bflt.type = 'lowpass';
+                bflt.frequency.setValueAtTime(480, t);
+                bg.gain.setValueAtTime(0.052, t);
+                bg.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+                bo.connect(bflt); bflt.connect(bg); bg.connect(this.ctx.destination);
+                bo.start(t); bo.stop(t + 0.24);
+              }
+            }
+
+            // Synthesized kick & hi-hat percussion
+            if (p.drums) {
+              const beat = step % 8;
+              if (beat === 0 || beat === 4 || (p.drums === 'double' && beat === 6)) {
+                const ko = this.ctx.createOscillator();
+                const kg = this.ctx.createGain();
+                ko.type = 'sine';
+                ko.frequency.setValueAtTime(145, t);
+                ko.frequency.exponentialRampToValueAtTime(42, t + 0.08);
+                kg.gain.setValueAtTime(0.095, t);
+                kg.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+                ko.connect(kg); kg.connect(this.ctx.destination);
+                ko.start(t); ko.stop(t + 0.11);
+              }
+              if (beat % 2 === 1) {
+                const ho = this.ctx.createOscillator();
+                const hg = this.ctx.createGain();
+                ho.type = 'square';
+                ho.frequency.setValueAtTime(6400 + (step % 3) * 900, t);
+                hg.gain.setValueAtTime(0.011, t);
+                hg.gain.exponentialRampToValueAtTime(0.0004, t + 0.032);
+                ho.connect(hg); hg.connect(this.ctx.destination);
+                ho.start(t); ho.stop(t + 0.036);
+              }
+            }
+
+            this.webBgmStep++;
+          } catch (e) {}
+        }, p.intervalMs || 180);
+      };
+
+      sfx.cycleMusicTrack = function () {
+        const tracks = getBankTracks(this.bgmBankId);
+        if (!tracks) return origCycleMusicTrack();
+        this.unlock();
+        const curIdx = this.bankTrackIdx[this.bgmBankId] || 0;
+        if (this.muted) {
+          this.muted = false;
+          this.bankTrackIdx[this.bgmBankId] = 0;
+        } else if (curIdx + 1 < tracks.length) {
+          this.bankTrackIdx[this.bgmBankId] = curIdx + 1;
+        } else {
+          this.muted = true;
+        }
+        this.savePref();
+        this.webBgmStep = 0;
+        this.stopWebBgm();
+        if (this.bgmAudio) { try { this.bgmAudio.pause(); } catch (e) {} }
+        if (this.muted) {
+          this.pauseBgm();
+          return { muted: true, label: '音乐音效已关' };
+        }
+        this.bgmActive = true;
+        this.startWebBgmFallback();
+        const tr = this.getCurrentTrack();
+        const nextIdx = (this.bankTrackIdx[this.bgmBankId] || 0) + 1;
+        return {
+          muted: false,
+          track: tr,
+          label: `♪ 飞刀曲目 ${nextIdx}/${tracks.length}：${tr.name}`
+        };
+      };
+    }
 
     // 3. Intercept map actions (tabs, header actions, direct launch, picker, quick-play)
     const origExecuteAction = eng.executeAction.bind(eng);
@@ -1241,7 +1545,8 @@
 
     const activeSlot = eng.saves.getActiveSlot();
     ensureParallelStore(activeSlot);
-    getActiveTab(activeSlot);
+    const bootTab = getActiveTab(activeSlot);
+    syncOuterTheme(bootTab);
   }
 
   function waitForBoot() {
@@ -1257,6 +1562,7 @@
       registerGame,
       getActiveTab,
       setActiveTab,
+      syncOuterTheme,
       getNeutralChapterName,
       openLevelPicker,
       closeLevelPicker,
