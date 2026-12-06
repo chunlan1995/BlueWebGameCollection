@@ -13,6 +13,7 @@
     '#facc15', '#fb923c', '#f87171', '#a855f7', '#34d399'
   ];
 
+  // 20 Completely Unique Silhouettes (no repeated shapes, no axes/hammers, only Lv.1 is dagger)
   const WEAPON_TIERS = [
     { level: 1,  shape: 'dagger',     reach: 32, name: '霜影短匕',   blade: '#cbd5e1', edge: '#ffffff', rim: '#38bdf8', glow: 'rgba(56,189,248,0.65)',  hilt: '#64748b' },
     { level: 2,  shape: 'cleaver',    reach: 34, name: '断骨菜刀',   blade: '#94a3b8', edge: '#fef08a', rim: '#facc15', glow: 'rgba(250,204,21,0.75)',  hilt: '#92400e' },
@@ -208,6 +209,120 @@
     }
   }
 
+  const BLADE_STAGE_ADJS = [
+    '初刃', '斜弦', '破风', '重盾', '淬锋', '千钧', '疾电', '裂空',
+    '星陨', '无双', '赤龙', '紫极', '玄冰', '雷霆', '虚空', '终焉'
+  ];
+  const BLADE_STAGE_NOUNS = [
+    '试炼', '斩阵', '剑狱', '断弦', '连斩', '锋芒', '破局', '绝壁',
+    '刃舞', '神锋', '千弦', '极境'
+  ];
+  const BLADE_CHAPTER_REALMS = [
+    '初锋试弦', '斜刃破风', '重盾博弈', '淬火成锋', '疾影连斩',
+    '雷霆断弦', '星陨刀阵', '紫极神兵', '裂空剑狱', '创世终焉'
+  ];
+
+  function getBladeChapterName(ch) {
+    if (!ch) return '第 1 章 · 初锋试弦';
+    const id = Math.max(1, Number(ch.id) || 1);
+    const realm = BLADE_CHAPTER_REALMS[(id - 1) % BLADE_CHAPTER_REALMS.length];
+    const cycle = Math.floor((id - 1) / BLADE_CHAPTER_REALMS.length);
+    const suffix = cycle === 0 ? '' : `·${cycle + 1}阶`;
+    return `第 ${id} 章 · ${realm}${suffix}`;
+  }
+
+  function getBladeLevelMeta(levelId) {
+    const id = Math.max(1, Number(levelId) || 1);
+    const totalStrings = Math.min(72, Math.round(18 + Math.min(38, Math.floor(Math.sqrt(id) * 3.4)) + (id % 4)));
+    let maxReqSharpness = 3;
+    if (id >= 71) maxReqSharpness = 20;
+    else if (id >= 45) maxReqSharpness = 16;
+    else if (id >= 25) maxReqSharpness = 12;
+    else if (id >= 12) maxReqSharpness = 9;
+    else if (id >= 5) maxReqSharpness = 6;
+    else if (id >= 2) maxReqSharpness = 4;
+
+    const tierSpec = getSharpnessSpec(maxReqSharpness);
+    const adj = BLADE_STAGE_ADJS[(id * 3 + maxReqSharpness) % BLADE_STAGE_ADJS.length];
+    const noun = BLADE_STAGE_NOUNS[(id * 5 + Math.floor(id / 7)) % BLADE_STAGE_NOUNS.length];
+    const title = id === 1 ? '霜影初试' : `${adj}${noun}`;
+    const subtitle = `${totalStrings}层 · 绳Lv.${maxReqSharpness} · ${tierSpec.name}`;
+
+    return {
+      title,
+      subtitle,
+      totalStrings,
+      maxReqSharpness,
+      tierSpec,
+      renderThumb(ctx, x, y, w, h, locked) {
+        ctx.save();
+        ctx.beginPath();
+        const r = 9;
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+        const bg = ctx.createLinearGradient(x, y, x, y + h);
+        if (locked) {
+          bg.addColorStop(0, '#1e2436');
+          bg.addColorStop(1, '#141826');
+        } else {
+          bg.addColorStop(0, '#1c1836');
+          bg.addColorStop(1, '#0b0d1a');
+        }
+        ctx.fillStyle = bg;
+        ctx.fill();
+        ctx.clip();
+
+        // Neon tilted strings at bottom of thumb
+        for (let i = 0; i < 3; i++) {
+          const sy = y + h - 6 - i * 5.5;
+          const tilt = (id % 2 === 0 ? 1 : -1) * 3.5;
+          ctx.beginPath();
+          ctx.moveTo(x + 3, sy - tilt);
+          ctx.lineTo(x + w - 3, sy + tilt);
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = locked ? 'rgba(148,163,184,0.28)' : BAND_PALETTE[(id + i * 2) % BAND_PALETTE.length];
+          ctx.stroke();
+        }
+
+        // Mini signature weapon silhouette
+        ctx.save();
+        ctx.translate(x + w * 0.5, y + h * 0.42);
+        ctx.rotate(-0.32);
+        ctx.scale(0.46, 0.46);
+        if (locked) ctx.globalAlpha = 0.35;
+        slicer.drawWeaponShape(ctx, tierSpec, 0.4);
+        ctx.restore();
+
+        // Tier pill in top-left
+        ctx.fillStyle = locked ? 'rgba(71,85,105,0.75)' : 'rgba(15,23,42,0.82)';
+        ctx.fillRect(x + 2, y + 2, 26, 12);
+        ctx.fillStyle = locked ? '#94a3b8' : tierSpec.rim;
+        ctx.font = 'bold 8.5px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`Lv${maxReqSharpness}`, x + 4, y + 8.5);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = locked ? 'rgba(100,116,139,0.4)' : tierSpec.rim;
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
+  }
+
   function generateBladeLevel(levelId, baseLvl) {
     const rng = mulberry32(levelId * 2654435761 + 424242);
     const tierProg = Math.min(1, (levelId - 1) / 80);
@@ -288,7 +403,7 @@
 
     return {
       levelId,
-      title: (baseLvl && baseLvl.title) || `第 ${levelId} 关`,
+      title: getBladeLevelMeta(levelId).title,
       totalStrings,
       maxReqSharpness,
       plateCount,
@@ -377,10 +492,13 @@
       this.audio.ensure();
       this.audio.playTap();
 
+      // 1. Downward driving force
       st.vy = Math.max(st.vy + 390, 420);
 
-      const norm = Math.atan2(Math.sin(st.angle), Math.cos(st.angle));
-      st.angle = norm * 0.68;
+      // 2. Smart Edge-Down Alignment Torque:
+      // Regardless of whether blade is spinning CW or CCW, tapping pulls the cutting edge toward 0 (straight down at ropes)!
+      const norm = Math.atan2(Math.sin(st.angle), Math.cos(st.angle)); // [-PI, PI], 0 = edge straight down
+      st.angle = norm * 0.68; // crisp partial alignment toward downward edge
       const alignTorque = -Math.sign(norm || 0) * Math.min(3.2, Math.abs(norm) * 2.1);
       st.angVel = clampSpin(st.angVel * 0.35 + alignTorque);
 
@@ -996,6 +1114,7 @@
         `余绳 ${rem}/${lvl.totalStrings} · Lv.${st.sharpness} ${spec.name}(破${spec.attackLayers}层) · 弹跳 ${st.bounces}/${lvl.maxBounces + st.bonusBounces}`;
     }
 
+    // Helper: strokes a crisp glowing outer rim around any cutting-edge path
     strokeEdgeRim(ctx, spec, pathFn) {
       ctx.save();
       ctx.shadowColor = spec.rim;
@@ -1023,6 +1142,7 @@
 
       switch (spec.shape) {
         case 'dagger': {
+          // Lv.1 ONLY Dagger
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(0, 32); ctx.lineTo(9, 6); ctx.lineTo(7, -14); ctx.lineTo(-7, -14); ctx.lineTo(-9, 6);
@@ -1034,6 +1154,7 @@
           break;
         }
         case 'cleaver': {
+          // Lv.2 断骨菜刀 (Single-edge cleaver)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-11, -12); ctx.lineTo(13, -12); ctx.lineTo(15, 29); ctx.lineTo(4, 34); ctx.lineTo(-11, 28);
@@ -1046,6 +1167,7 @@
           break;
         }
         case 'scimitar': {
+          // Lv.3 月牙弯刀
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-5, -14); ctx.quadraticCurveTo(18, 10, 4, 38); ctx.quadraticCurveTo(-8, 22, -9, -14);
@@ -1057,6 +1179,7 @@
           break;
         }
         case 'shears': {
+          // Lv.4 剪铁巨剪 (Twin giant scissor blades pointing down in V-snip!)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-14, 4); ctx.lineTo(-5, 36); ctx.lineTo(0, 12); ctx.lineTo(5, 36); ctx.lineTo(14, 4);
@@ -1073,6 +1196,7 @@
           break;
         }
         case 'buzzsaw': {
+          // Lv.5 疾风圆锯 (Spinning circular saw disc at +Y with glowing lower teeth!)
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-5, -34, 10, 42);
           ctx.save();
@@ -1094,6 +1218,7 @@
           break;
         }
         case 'guandao': {
+          // Lv.6 青龙偃月
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-3, -38, 6, 54);
           ctx.fillStyle = '#ef4444'; ctx.fillRect(-6, 9, 12, 4);
@@ -1105,6 +1230,7 @@
           break;
         }
         case 'scythe': {
+          // Lv.7 星陨死神镰
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-3.2, -36, 6.4, 56);
           ctx.fillStyle = '#fbbf24'; ctx.fillRect(-5, 13, 10, 6);
@@ -1116,6 +1242,7 @@
           break;
         }
         case 'shuriken': {
+          // Lv.8 疾风十字镖
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(0, 34); ctx.lineTo(8, 8); ctx.lineTo(24, 2); ctx.lineTo(8, -6);
@@ -1126,6 +1253,7 @@
           break;
         }
         case 'trident': {
+          // Lv.9 雷霆三叉戟
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-3.2, -36, 6.4, 50);
           ctx.fillStyle = spec.blade; ctx.fillRect(-15, 12, 30, 5);
@@ -1141,6 +1269,7 @@
           break;
         }
         case 'sawblade': {
+          // Lv.10 虎齿锯刀 (Jagged serrated machete)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-9, -12); ctx.lineTo(9, -12); ctx.lineTo(12, 34); ctx.lineTo(0, 42); ctx.lineTo(-9, 34);
@@ -1154,6 +1283,7 @@
           break;
         }
         case 'chainsaw': {
+          // Lv.11 紫极电锯刃 (Animated running chain teeth)
           ctx.fillStyle = '#1e1b4b';
           ctx.beginPath();
           ctx.moveTo(-9, -8); ctx.lineTo(9, -8); ctx.lineTo(10, 39); ctx.quadraticCurveTo(0, 48, -10, 39);
@@ -1175,6 +1305,7 @@
           break;
         }
         case 'icicle': {
+          // Lv.12 寒冰晶锥枪 (Faceted crystal icicle)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(0, 46); ctx.lineTo(10, 14); ctx.lineTo(6, 8); ctx.lineTo(12, -6); ctx.lineTo(-12, -6); ctx.lineTo(-6, 8); ctx.lineTo(-10, 14);
@@ -1185,6 +1316,7 @@
           break;
         }
         case 'twinblade': {
+          // Lv.13 烈阳双刃叉 (Parallel twin energy fork-blade)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-12, -8); ctx.lineTo(-6, 44); ctx.lineTo(-3, 8); ctx.lineTo(3, 8); ctx.lineTo(6, 44); ctx.lineTo(12, -8);
@@ -1199,6 +1331,7 @@
           break;
         }
         case 'warfan': {
+          // Lv.14 绯红钢刃扇 (Open razor steel battle-fan at +Y!)
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-4, -30, 8, 24);
           ctx.fillStyle = spec.blade;
@@ -1210,6 +1343,7 @@
           break;
         }
         case 'odachi': {
+          // Lv.15 赤龙斩马刀 (Extra-long slender curved katana)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-4, -14); ctx.lineTo(4, -14); ctx.quadraticCurveTo(9, 18, 2, 50); ctx.quadraticCurveTo(-5, 22, -4, -14);
@@ -1221,6 +1355,7 @@
           break;
         }
         case 'lightsaber': {
+          // Lv.16 星河光束剑 (Twin crossguard plasma beam)
           ctx.fillStyle = spec.blade;
           ctx.fillRect(-5, -10, 10, 54);
           ctx.beginPath(); ctx.arc(0, 44, 5, 0, Math.PI * 2); ctx.fill();
@@ -1231,6 +1366,7 @@
           break;
         }
         case 'drill': {
+          // Lv.17 裂空螺旋钻 (Spinning conical helical energy drill!)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-14, -8); ctx.lineTo(14, -8); ctx.lineTo(0, 47);
@@ -1249,6 +1385,7 @@
           break;
         }
         case 'whipblade': {
+          // Lv.18 天罚雷电刃 (Zigzag crackling lightning-bolt blade)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-6, -12); ctx.lineTo(8, -12); ctx.lineTo(-3, 8); ctx.lineTo(11, 16); ctx.lineTo(-4, 34); ctx.lineTo(5, 49);
@@ -1263,6 +1400,7 @@
           break;
         }
         case 'chakram': {
+          // Lv.19 虚空弦月轮 (Twin-crescent cosmic moon ring)
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-4, -32, 8, 22);
           ctx.fillStyle = spec.blade;
@@ -1278,6 +1416,7 @@
         }
         case 'genesis':
         default: {
+          // Lv.20 创世神兵·终焉 (Winged Celestial Greatsword)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(0, 52); ctx.lineTo(13, 24); ctx.lineTo(9, 18); ctx.lineTo(14, 4); ctx.lineTo(9, -14);
@@ -1537,6 +1676,74 @@
 
       ctx.restore();
     }
+
+    ensureCodexDom() {
+      if (this.codexEl) return this.codexEl;
+      const stageWrap = document.getElementById('stage-wrap') || document.body;
+      const wrap = document.createElement('div');
+      wrap.id = 'bgc-blade-codex-overlay';
+      wrap.className = 'bgc-overlay';
+      wrap.innerHTML = `
+        <div class="bgc-codex-card" role="dialog" aria-modal="true">
+          <div class="bgc-codex-head">
+            <div>
+              <div class="bgc-codex-title">🗡️ 20 阶神兵图鉴</div>
+              <div class="bgc-codex-sub">刀背弹绳升级进化 · 每阶唯一发光刃造型 · Lv.N 一斩破 N 层</div>
+            </div>
+            <button class="bgc-close-btn" id="bgc-codex-close" type="button" aria-label="关闭">✕</button>
+          </div>
+          <div class="bgc-codex-grid" id="bgc-codex-grid"></div>
+        </div>
+      `;
+      stageWrap.appendChild(wrap);
+      wrap.addEventListener('click', (e) => {
+        if (e.target === wrap) this.closeWeaponCodex();
+      });
+      wrap.querySelector('#bgc-codex-close').addEventListener('click', () => this.closeWeaponCodex());
+
+      const grid = wrap.querySelector('#bgc-codex-grid');
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      for (let lv = 1; lv <= MAX_LEVEL; lv++) {
+        const spec = getSharpnessSpec(lv);
+        const card = document.createElement('div');
+        card.className = 'bgc-weapon-item';
+        card.style.borderColor = spec.rim;
+        card.innerHTML = `
+          <div class="bgc-weapon-top">
+            <span class="bgc-weapon-lv" style="color:${spec.rim}">Lv.${lv}</span>
+            <span class="bgc-weapon-atk">一斩破 ${lv} 层</span>
+          </div>
+          <canvas class="bgc-weapon-canvas" width="${Math.round(108 * dpr)}" height="${Math.round(92 * dpr)}"></canvas>
+          <div class="bgc-weapon-name">${spec.name}</div>
+          <div class="bgc-weapon-spec">臂展 ${spec.reach} · 重力 ${spec.gravity}</div>
+        `;
+        grid.appendChild(card);
+
+        const c = card.querySelector('canvas');
+        const cctx = c && c.getContext && c.getContext('2d');
+        if (cctx) {
+          cctx.save();
+          cctx.scale(dpr, dpr);
+          cctx.translate(54, 42);
+          cctx.rotate(-0.24);
+          cctx.scale(0.84, 0.84);
+          this.drawWeaponShape(cctx, spec, 0.9);
+          cctx.restore();
+        }
+      }
+
+      this.codexEl = wrap;
+      return this.codexEl;
+    }
+
+    openWeaponCodex() {
+      const el = this.ensureCodexDom();
+      el.classList.add('open');
+    }
+
+    closeWeaponCodex() {
+      if (this.codexEl) this.codexEl.classList.remove('open');
+    }
   }
 
   const slicer = new BladeStringSlicerGame();
@@ -1550,6 +1757,18 @@
       icon: '🗡️',
       tag: '20阶神兵',
       desc: '点击控刃对准、20种唯一发光刃形态与空中道具博弈',
+      accent: '#ec4899',
+      darkTheme: true,
+      getChapterName: (ch) => getBladeChapterName(ch),
+      getLevelMeta: (levelId) => getBladeLevelMeta(levelId),
+      headerActions: [
+        {
+          id: 'blade-codex',
+          label: '图鉴',
+          icon: '🗡️',
+          onClick: () => slicer.openWeaponCodex()
+        }
+      ],
       launch: (levelIndex) => slicer.open(levelIndex)
     });
   }

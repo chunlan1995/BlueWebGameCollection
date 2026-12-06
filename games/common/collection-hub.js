@@ -1,15 +1,69 @@
-/* BlueWebGameCollection — Multi-Game Registry, Independent Star Engine,
- * Multi-Game Loading Screen, 10,000-Level Parallel Saga Map & Per-Level Picker
+/* BlueWebGameCollection — Extensible Multi-Game Registry, Independent Star Engine,
+ * Multi-Game Loading Screen, Dual-Mode 10,000-Level Saga Map (Tabs + Per-Game Metadata)
+ * & Multi-Game Level Picker
  */
 (function () {
   const GAMES = [];
+  const TAB_STORAGE_KEY = 'bgc_active_tab_v1';
+  let activeTabId = null;
+  let tabScrollOffset = 0;
 
-  function getShortName(g) {
-    if (!g) return '';
-    if (g.shortName) return g.shortName;
-    if (g.id === 'sand') return '流沙';
-    if (g.id === 'blade') return '飞刀';
-    return g.name || g.id;
+  // Neutral realm names for the 109 chapters (10,000 levels) in All-Collection mode
+  const COLLECTION_REALMS = [
+    '启程之境', '初试锋芒', '渐入佳境', '风起云涌', '破局试炼',
+    '巧思迷宫', '星火燎原', '疾风骤雨', '百炼成钢', '凌云问道',
+    '千钧一发', '逐光之途', '沧海横流', '破晓奇境', '秘境深渊',
+    '流光溢彩', '雷霆万钧', '天工开物', '群星闪耀', '登峰造极',
+    '无双试炼', '幻境轮回', '万象归一', '终极殿堂'
+  ];
+
+  function getNeutralChapterName(ch) {
+    if (!ch) return '第 1 章 · 启程之境';
+    const id = Math.max(1, Number(ch.id) || 1);
+    const realm = COLLECTION_REALMS[(id - 1) % COLLECTION_REALMS.length];
+    const cycle = Math.floor((id - 1) / COLLECTION_REALMS.length);
+    const suffix = cycle === 0 ? '' : (cycle === 1 ? '·进阶' : (cycle === 2 ? '·大师' : (cycle === 3 ? '·宗师' : '·传说')));
+    return `第 ${id} 章 · ${realm}${suffix}`;
+  }
+
+  function getGameById(id) {
+    return GAMES.find((g) => g.id === id) || null;
+  }
+
+  function readSavedTab() {
+    try {
+      return window.localStorage ? window.localStorage.getItem(TAB_STORAGE_KEY) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeSavedTab(tabId) {
+    try {
+      if (window.localStorage) window.localStorage.setItem(TAB_STORAGE_KEY, tabId);
+    } catch (e) { /* ignore storage errors */ }
+  }
+
+  function getActiveTab(slot) {
+    if (!activeTabId) {
+      activeTabId = (slot && slot.lastSelectedTab) || readSavedTab() || 'all';
+    }
+    if (activeTabId !== 'all' && !getGameById(activeTabId)) {
+      activeTabId = 'all';
+    }
+    return activeTabId;
+  }
+
+  function setActiveTab(tabId, slot) {
+    const valid = (tabId === 'all' || !!getGameById(tabId)) ? tabId : 'all';
+    activeTabId = valid;
+    writeSavedTab(valid);
+    const eng = getEngine();
+    const targetSlot = slot || (eng && eng.saves && eng.saves.getActiveSlot && eng.saves.getActiveSlot());
+    if (targetSlot) {
+      targetSlot.lastSelectedTab = valid;
+    }
+    return valid;
   }
 
   function ensureParallelStore(slot) {
@@ -90,6 +144,45 @@
     return sum;
   }
 
+  function getChapterStarsForTab(slot, ch, tabId) {
+    let sum = 0;
+    if (tabId === 'all') {
+      for (let lid = ch.startLevel; lid <= ch.endLevel; lid++) {
+        sum += getLevelIndependentStarSum(slot, lid);
+      }
+    } else {
+      for (let lid = ch.startLevel; lid <= ch.endLevel; lid++) {
+        sum += getGameLevelStars(slot, tabId, lid);
+      }
+    }
+    return sum;
+  }
+
+  function getChapterDisplayName(ch, tabId) {
+    if (tabId !== 'all') {
+      const g = getGameById(tabId);
+      if (g && typeof g.getChapterName === 'function') {
+        const custom = g.getChapterName(ch);
+        if (custom) return custom;
+      }
+    }
+    return getNeutralChapterName(ch);
+  }
+
+  function getGameLevelMetaSafe(game, lvl, eng) {
+    if (game && typeof game.getLevelMeta === 'function') {
+      try {
+        const meta = game.getLevelMeta(lvl.id, lvl, eng);
+        if (meta) return meta;
+      } catch (e) { /* fallback below */ }
+    }
+    return {
+      title: `${game ? game.name : '闯关挑战'}`,
+      subtitle: (game && game.desc) || '',
+      renderThumb: null
+    };
+  }
+
   function getParallelStats(slot) {
     const gs = ensureParallelStore(slot);
     const byGame = {};
@@ -127,6 +220,7 @@
     const prevGame = Number(gs[gameId][levelId]) || 0;
     gs[gameId][levelId] = Math.max(prevGame, clamped);
 
+    // Keep slot.stars[levelId] = max across games so level unlocking & legacy saves stay 100% compatible
     let maxAcrossGames = Number(slot.stars[levelId]) || 0;
     for (const gid in gs) {
       if (Object.prototype.hasOwnProperty.call(gs, gid)) {
@@ -135,6 +229,9 @@
       }
     }
     slot.stars[levelId] = maxAcrossGames;
+    slot.lastSelectedTab = gameId;
+    activeTabId = gameId;
+    writeSavedTab(gameId);
     slot.updatedAt = Date.now();
     eng.saves.persist();
 
@@ -158,8 +255,8 @@
       <div class="bgc-picker-card" role="dialog" aria-modal="true">
         <div class="bgc-picker-head">
           <div>
-            <div class="bgc-picker-title" id="bgc-picker-title">第 1 关 · 选择通关玩法</div>
-            <div class="bgc-picker-sub" id="bgc-picker-sub">第一章</div>
+            <div class="bgc-picker-title" id="bgc-picker-title">第 1 关 · 选择游玩玩法</div>
+            <div class="bgc-picker-sub" id="bgc-picker-sub">第 1 章 · 启程之境</div>
           </div>
           <button class="bgc-close-btn" id="bgc-picker-close" type="button" aria-label="关闭">✕</button>
         </div>
@@ -181,6 +278,13 @@
     if (pickerEl) pickerEl.classList.remove('open');
   }
 
+  function launchGameLevel(game, levelIndex, lvl, eng) {
+    if (!game) return;
+    const targetEng = eng || getEngine();
+    setActiveTab(game.id, targetEng && targetEng.saves && targetEng.saves.getActiveSlot());
+    game.launch(levelIndex, lvl, targetEng);
+  }
+
   function openLevelPicker(levelIndex) {
     const eng = getEngine();
     if (!eng || !window.SandBlockGame) return;
@@ -195,12 +299,12 @@
     const lvSum = getLevelIndependentStarSum(slot, lvl.id);
 
     const el = ensurePickerDom();
-    el.querySelector('#bgc-picker-title').textContent = `第 ${lvl.id} 关 · ${lvl.title || '闯关挑战'}`;
+    el.querySelector('#bgc-picker-title').textContent = `第 ${lvl.id} 关 · 选择游玩玩法`;
     el.querySelector('#bgc-picker-sub').textContent =
-      `${ch ? ch.name + ' · ' : ''}本关累计 ★${lvSum}/${GAMES.length * 3}`;
+      `${getNeutralChapterName(ch)} · 本关累计 ★${lvSum}/${GAMES.length * 3}`;
     el.querySelector('#bgc-parallel-bar').innerHTML =
       `<span>总星 <b>★${stats.totalStarsSum}</b></span>` +
-      GAMES.map((g) => {
+      GAMES.slice(0, 4).map((g) => {
         const st = stats.byGame[g.id] || { cleared: 0, stars: 0 };
         return `<span>${g.icon} <b>★${st.stars}</b>(${st.cleared}关)</span>`;
       }).join('');
@@ -209,21 +313,23 @@
     listEl.innerHTML = '';
     for (const g of GAMES) {
       const gStars = Number((gs[g.id] && gs[g.id][lvl.id]) || 0);
+      const meta = getGameLevelMetaSafe(g, lvl, eng);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `bgc-game-card ${g.id === 'blade' ? 'blade-card' : ''}`;
+      const metaText = meta.subtitle ? `${meta.title} · ${meta.subtitle}` : meta.title;
       btn.innerHTML = `
         <div class="bgc-game-icon">${g.icon}</div>
         <div class="bgc-game-meta">
           <div class="bgc-game-name">${g.name} <span class="bgc-game-tag">${g.tag}</span></div>
-          <div class="bgc-game-desc">${g.desc}</div>
+          <div class="bgc-game-lvlmeta">本关：${metaText}</div>
           <div class="bgc-game-stars">本玩法星级：${formatStars(gStars)}</div>
         </div>
         <div class="bgc-play-pill">${gStars > 0 ? '再玩' : '开战'}</div>
       `;
       btn.addEventListener('click', () => {
         closeLevelPicker();
-        g.launch(levelIndex, lvl, eng);
+        launchGameLevel(g, levelIndex, lvl, eng);
       });
       listEl.appendChild(btn);
     }
@@ -234,6 +340,7 @@
   function launchSandLevel(levelIndex) {
     const eng = getEngine();
     if (!eng) return;
+    setActiveTab('sand', eng.saves && eng.saves.getActiveSlot());
     if (window.BladeStringSlicer) window.BladeStringSlicer.close(false);
     eng.modal = null;
     eng.initLevel(levelIndex);
@@ -242,7 +349,7 @@
     eng.sfx.startBgm();
   }
 
-  // Register Game #1: Sand Block Puzzle
+  // Register Game #1: Sand Block Puzzle (with full extensible manifest)
   registerGame({
     id: 'sand',
     shortName: '流沙',
@@ -251,8 +358,107 @@
     tag: '策略消除',
     desc: '拖拽彩块吸附同色流沙，巧算步数冲三星',
     accent: '#d97706',
+    darkTheme: false,
+    getChapterName: (ch) => ch && ch.name,
+    getLevelMeta: (levelId, lvl, eng) => {
+      const uniq = [];
+      if (lvl && lvl.pieces) {
+        for (const p of lvl.pieces) {
+          if (!uniq.includes(p.color)) uniq.push(p.color);
+        }
+      }
+      const colors = uniq.length || 3;
+      return {
+        title: (lvl && lvl.title) || `彩砂画作 #${levelId}`,
+        subtitle: `${colors}色流沙 · 步数挑战`,
+        renderThumb: (ctx, x, y, w, h, locked) => {
+          if (!eng || !lvl || typeof eng.getLevelThumbCanvas !== 'function') return;
+          const thumb = eng.getLevelThumbCanvas(lvl, locked);
+          ctx.save();
+          eng.roundRect(ctx, x, y, w, h, 9);
+          ctx.clip();
+          ctx.drawImage(thumb, x, y, w, h);
+          ctx.restore();
+          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = locked ? '#b8a896' : '#d6b084';
+          eng.roundRect(ctx, x, y, w, h, 9);
+          ctx.stroke();
+        }
+      };
+    },
+    headerActions: [
+      {
+        id: 'custom-art',
+        label: '传图',
+        iconType: 'art',
+        onClick: (eng) => eng && eng.executeAction('custom-art')
+      }
+    ],
     launch: (levelIndex) => launchSandLevel(levelIndex)
   });
+
+  // Draw neutral circular progress badge for All-Collection mode
+  function drawCollectionProgressBadge(ctx, eng, x, y, w, h, lvSum, maxLvStars, unlocked, isFrontier) {
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const r = Math.min(w, h) * 0.37;
+    const pct = maxLvStars > 0 ? Math.min(1, lvSum / maxLvStars) : 0;
+    const isMax = unlocked && lvSum >= maxLvStars && maxLvStars > 0;
+
+    ctx.save();
+    eng.roundRect(ctx, x, y, w, h, 10);
+    const bg = ctx.createLinearGradient(x, y, x, y + h);
+    if (!unlocked) {
+      bg.addColorStop(0, '#e5ddd2');
+      bg.addColorStop(1, '#d4c8b8');
+    } else if (isMax) {
+      bg.addColorStop(0, '#fef3c7');
+      bg.addColorStop(1, '#fde68a');
+    } else if (isFrontier) {
+      bg.addColorStop(0, '#ecfdf5');
+      bg.addColorStop(1, '#d1fae5');
+    } else {
+      bg.addColorStop(0, '#fffaf1');
+      bg.addColorStop(1, '#f3e5cf');
+    }
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = !unlocked ? '#c5b7a5' : (isMax ? '#f59e0b' : (isFrontier ? '#10b981' : '#dfb98a'));
+    ctx.stroke();
+
+    // Track ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.lineWidth = 4.2;
+    ctx.strokeStyle = !unlocked ? 'rgba(120,105,90,0.22)' : 'rgba(180,130,75,0.22)';
+    ctx.stroke();
+
+    // Progress arc
+    if (unlocked && pct > 0) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * pct);
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = isMax ? '#f59e0b' : '#10b981';
+      ctx.stroke();
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (!unlocked) {
+      ctx.font = '15px sans-serif';
+      ctx.fillText('🔒', cx, cy + 1);
+    } else if (isMax) {
+      ctx.font = '16px sans-serif';
+      ctx.fillText('👑', cx, cy + 1);
+    } else {
+      ctx.fillStyle = '#5c3010';
+      ctx.font = '900 10.5px sans-serif';
+      ctx.fillText(`${lvSum}/${maxLvStars}`, cx, cy + 0.5);
+    }
+    ctx.restore();
+  }
 
   // Multi-game Loading / Splash Screen Renderer
   function renderMultiGameSplash(ctx) {
@@ -295,7 +501,7 @@
       ctx.stroke();
       ctx.fillStyle = idx % 2 === 0 ? '#78350f' : '#f8fafc';
       ctx.font = 'bold 11.5px sans-serif';
-      ctx.fillText(`${g.icon} ${getShortName(g)}`, px + pillW * 0.5, cy + 70.5, pillW - 10);
+      ctx.fillText(`${g.icon} ${g.shortName || g.name}`, px + pillW * 0.5, cy + 70.5, pillW - 10);
       px += pillW + pillGap;
     });
 
@@ -334,122 +540,193 @@
     ctx.fillText('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。', cx, boxY + 64);
   }
 
-  // Multi-Game Compatible 10,000-Level Saga Map Renderer (with Independent Per-Game Stars on Every Node!)
+  // Dual-Mode Extensible 10,000-Level Saga Map Renderer
   function renderMultiGameMapScreen(ctx) {
     const CHAPTERS = window.SandBlockGame.CHAPTERS;
     const CAMPAIGN_LEVELS = window.SandBlockGame.CAMPAIGN_LEVELS;
     const slot = this.saves.getActiveSlot();
     const stats = getParallelStats(slot);
-    const totalStars = stats.totalStarsSum;
-    const maxStars = stats.maxStarsSum;
+    const curTab = getActiveTab(slot);
+    const activeGame = curTab === 'all' ? null : getGameById(curTab);
     const frontierIdx = this.saves.getFrontierIndex(slot);
 
     const padX = 12;
     const cardW = this.W - padX * 2;
     let curY = this.topSafe;
 
+    // 1. Dynamic Header Card (Global + Active Game Actions)
     const headH = 56;
     this.drawStorybookCabinet(ctx, padX, curY, cardW, headH, 16);
 
-    ctx.fillStyle = '#fef3c7';
+    ctx.fillStyle = activeGame && activeGame.darkTheme ? '#1e1b30' : '#fef3c7';
     this.roundRect(ctx, padX + 9, curY + 9, 38, 38, 11);
     ctx.fill();
     ctx.lineWidth = 1.4;
-    ctx.strokeStyle = '#f59e0b';
+    ctx.strokeStyle = activeGame && activeGame.accent ? activeGame.accent : '#f59e0b';
     ctx.stroke();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '20px sans-serif';
-    ctx.fillText('🎮', padX + 28, curY + 28.5);
+    ctx.fillText(activeGame ? activeGame.icon : '🎮', padX + 28, curY + 28.5);
 
     const sndW = 34, btnW = 55, btnH = 32;
     const sndX = padX + cardW - sndW - 9;
-    const artX = sndX - btnW - 5;
-    const saveX = artX - btnW - 5;
+    const extraActions = (activeGame && Array.isArray(activeGame.headerActions)) ? activeGame.headerActions.slice(0, 1) : [];
+    const hasExtra = extraActions.length > 0;
+    const extraX = hasExtra ? (sndX - btnW - 5) : sndX;
+    const saveX = extraX - btnW - 5;
     const maxTitleW = Math.max(82, saveX - (padX + 54) - 6);
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#3f2310';
     ctx.font = `900 ${maxTitleW < 115 ? 12.5 : 14}px sans-serif`;
-    ctx.fillText('万关多玩法合集', padX + 54, curY + 19, maxTitleW);
+    ctx.fillText(activeGame ? activeGame.name : '万关多玩法合集', padX + 54, curY + 19, maxTitleW);
 
+    const headStars = activeGame ? ((stats.byGame[activeGame.id] && stats.byGame[activeGame.id].stars) || 0) : stats.totalStarsSum;
+    const headMaxStars = activeGame ? (stats.totalLevels * 3) : stats.maxStarsSum;
     this.drawStar(ctx, padX + 60, curY + 38, 6.0, true);
     ctx.fillStyle = '#9a4d18';
     ctx.font = 'bold 11.5px sans-serif';
-    ctx.fillText(`${totalStars} / ${maxStars}`, padX + 71, curY + 38.5);
+    ctx.fillText(`${headStars} / ${headMaxStars}`, padX + 71, curY + 38.5);
 
+    // Save button (always shown)
     this.drawTactileButton(ctx, saveX, curY + 12, btnW, btnH, 10, 'cream');
-    this.drawTactileButton(ctx, artX, curY + 12, btnW, btnH, 10, 'cream');
-    this.drawTactileButton(ctx, sndX, curY + 12, sndW, btnH, 10, 'cream');
-
     this.drawVectorIcon(ctx, 'save', saveX + 14, curY + 28, 6.2);
-    this.drawVectorIcon(ctx, 'art', artX + 14, curY + 28, 6.2);
-    this.drawVectorIcon(ctx, this.sfx.muted ? 'music-off' : 'music-on', sndX + sndW * 0.5 - (this.sfx.muted ? 0 : 1.5), curY + 28 - (this.sfx.muted ? 0 : 1.2), 7.2);
-    this.drawMusicTrackBadge(ctx, sndX, curY + 12, sndW, btnH);
-
     ctx.fillStyle = '#3f2310';
     ctx.font = 'bold 11.5px sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText('存档', saveX + 25, curY + 28.5);
-    ctx.fillText('传图', artX + 25, curY + 28.5);
-
     this.addHit('map-saves', saveX, curY + 12, btnW, btnH, 'open-saves', null, 2);
-    this.addHit('map-art', artX, curY + 12, btnW, btnH, 'custom-art', null, 2);
+
+    // Dynamic per-game header action (e.g., Sand: 传图, Blade: 图鉴)
+    if (hasExtra) {
+      const act = extraActions[0];
+      const theme = activeGame && activeGame.darkTheme ? 'amber' : 'cream';
+      this.drawTactileButton(ctx, extraX, curY + 12, btnW, btnH, 10, theme);
+      if (act.iconType) {
+        this.drawVectorIcon(ctx, act.iconType, extraX + 14, curY + 28, 6.2);
+      } else {
+        ctx.textAlign = 'center';
+        ctx.font = '13px sans-serif';
+        ctx.fillText(act.icon || '✨', extraX + 14, curY + 28.5);
+      }
+      ctx.fillStyle = '#3f2310';
+      ctx.font = 'bold 11.5px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(act.label || '功能', extraX + 25, curY + 28.5);
+      this.addHit(`hdr-act-${act.id}`, extraX, curY + 12, btnW, btnH, 'hub-header-action', { gameId: activeGame.id, actionId: act.id }, 2);
+    }
+
+    // Sound button (always shown)
+    this.drawTactileButton(ctx, sndX, curY + 12, sndW, btnH, 10, 'cream');
+    this.drawVectorIcon(ctx, this.sfx.muted ? 'music-off' : 'music-on', sndX + sndW * 0.5 - (this.sfx.muted ? 0 : 1.5), curY + 28 - (this.sfx.muted ? 0 : 1.2), 7.2);
+    this.drawMusicTrackBadge(ctx, sndX, curY + 12, sndW, btnH);
     this.addHit('map-snd', sndX, curY + 12, sndW, btnH, 'toggle-sound', null, 2);
 
     curY += headH + 6;
 
-    // Independent Per-Game Progress Ribbon
-    const ribH = 26;
-    ctx.fillStyle = 'rgba(255, 248, 235, 0.92)';
-    this.roundRect(ctx, padX, curY, cardW, ribH, 10);
-    ctx.fill();
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = '#e2c295';
-    ctx.stroke();
+    // 1b. Extensible Game Switcher Tab Bar (🌐 全部合集 + all registered games, auto-paged if >4 tabs)
+    const tabBarH = 34;
+    const allTabs = [
+      { id: 'all', icon: '🌐', shortName: '全部合集', stars: stats.totalStarsSum, accent: '#059669' },
+      ...GAMES.map((g) => ({
+        id: g.id,
+        icon: g.icon,
+        shortName: g.shortName || g.name,
+        stars: (stats.byGame[g.id] && stats.byGame[g.id].stars) || 0,
+        accent: g.accent || '#d97706',
+        darkTheme: !!g.darkTheme
+      }))
+    ];
 
-    const segW = cardW / Math.max(1, GAMES.length);
-    GAMES.forEach((g, idx) => {
-      const gs = stats.byGame[g.id] || { cleared: 0, stars: 0 };
-      const sx = padX + idx * segW;
-      if (idx > 0) {
-        ctx.strokeStyle = 'rgba(180, 120, 60, 0.28)';
-        ctx.beginPath();
-        ctx.moveTo(sx, curY + 5);
-        ctx.lineTo(sx, curY + ribH - 5);
+    const maxVisibleTabs = 4;
+    const needsPaging = allTabs.length > maxVisibleTabs;
+    const arrowW = needsPaging ? 24 : 0;
+    const maxOffset = Math.max(0, allTabs.length - maxVisibleTabs);
+    if (tabScrollOffset > maxOffset) tabScrollOffset = maxOffset;
+    if (tabScrollOffset < 0) tabScrollOffset = 0;
+
+    const visibleTabs = needsPaging ? allTabs.slice(tabScrollOffset, tabScrollOffset + maxVisibleTabs) : allTabs;
+    const tabsAreaX = padX + (needsPaging ? arrowW + 4 : 0);
+    const tabsAreaW = cardW - (needsPaging ? (arrowW + 4) * 2 : 0);
+    const tabGap = 5;
+    const tabW = Math.floor((tabsAreaW - tabGap * (visibleTabs.length - 1)) / Math.max(1, visibleTabs.length));
+
+    if (needsPaging) {
+      this.drawTactileButton(ctx, padX, curY, arrowW, tabBarH, 9, tabScrollOffset > 0 ? 'cream' : 'muted');
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = tabScrollOffset > 0 ? '#3f2310' : '#9c8c7c';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('◀', padX + arrowW * 0.5, curY + tabBarH * 0.5 + 0.5);
+      if (tabScrollOffset > 0) this.addHit('tab-prev', padX, curY, arrowW, tabBarH, 'hub-tab-scroll', -1, 4);
+
+      const rightArrowX = padX + cardW - arrowW;
+      this.drawTactileButton(ctx, rightArrowX, curY, arrowW, tabBarH, 9, tabScrollOffset < maxOffset ? 'cream' : 'muted');
+      ctx.fillStyle = tabScrollOffset < maxOffset ? '#3f2310' : '#9c8c7c';
+      ctx.fillText('▶', rightArrowX + arrowW * 0.5, curY + tabBarH * 0.5 + 0.5);
+      if (tabScrollOffset < maxOffset) this.addHit('tab-next', rightArrowX, curY, arrowW, tabBarH, 'hub-tab-scroll', 1, 4);
+    }
+
+    visibleTabs.forEach((t, idx) => {
+      const tx = tabsAreaX + idx * (tabW + tabGap);
+      const isSelected = t.id === curTab;
+      if (isSelected) {
+        if (t.darkTheme) {
+          ctx.fillStyle = '#1e1b30';
+          this.roundRect(ctx, tx, curY, tabW, tabBarH, 11);
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = '#ec4899';
+          ctx.stroke();
+        } else {
+          this.drawTactileButton(ctx, tx, curY, tabW, tabBarH, 11, 'amber');
+        }
+      } else {
+        ctx.fillStyle = 'rgba(255, 250, 241, 0.85)';
+        this.roundRect(ctx, tx, curY, tabW, tabBarH, 11);
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = '#e0c094';
         ctx.stroke();
       }
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = idx % 2 === 0 ? '#78350f' : '#4c1d95';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillText(`${g.icon} ${getShortName(g)} ★${gs.stars} (${gs.cleared}关)`, sx + segW * 0.5, curY + ribH * 0.5 + 0.5, segW - 8);
+      ctx.fillStyle = isSelected ? (t.darkTheme ? '#f8fafc' : '#3f2310') : '#785636';
+      ctx.font = isSelected ? '900 11.5px sans-serif' : 'bold 11px sans-serif';
+      ctx.fillText(`${t.icon} ${t.shortName}`, tx + tabW * 0.5, curY + 12.5, tabW - 8);
+
+      ctx.fillStyle = isSelected ? (t.darkTheme ? '#fbbf24' : '#9a3412') : '#a3774c';
+      ctx.font = 'bold 9.5px sans-serif';
+      ctx.fillText(`★${t.stars}`, tx + tabW * 0.5, curY + 25.5, tabW - 8);
+
+      this.addHit(`hub-tab-${t.id}`, tx, curY, tabW, tabBarH, 'select-hub-tab', t.id, 4);
     });
 
-    curY += ribH + 6;
+    curY += tabBarH + 6;
 
+    // 2. Chapter Selector Pill + Direct Jump Button (Tab-Aware Chapter Names & Star Totals)
     const ddH = 34;
     const jumpW = 54;
     const ddW = cardW - jumpW - 6;
     const curCh = CHAPTERS.find((c) => c.id === this.activeDropdownChapterId) || CHAPTERS[0];
     const curChLen = curCh.endLevel - curCh.startLevel + 1;
-    let curChStars = 0;
-    for (let lid = curCh.startLevel; lid <= curCh.endLevel; lid++) {
-      curChStars += getLevelIndependentStarSum(slot, lid);
-    }
+    const curChStars = getChapterStarsForTab(slot, curCh, curTab);
+    const curChMaxStars = curChLen * 3 * (curTab === 'all' ? stats.gameCount : 1);
+    const curChTitle = getChapterDisplayName(curCh, curTab);
 
     this.drawTactileButton(ctx, padX, curY, ddW, ddH, 12, this.chapterDropdownOpen ? 'amber' : 'cream');
     this.drawVectorIcon(ctx, 'map', padX + 16, curY + ddH * 0.5, 6.0);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#3f2310';
     ctx.font = 'bold 12px sans-serif';
-    ctx.fillText(curCh.name, padX + 27, curY + ddH * 0.5 + 0.5, Math.max(80, ddW - 118));
+    ctx.fillText(curChTitle, padX + 27, curY + ddH * 0.5 + 0.5, Math.max(80, ddW - 118));
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#b45309';
     ctx.font = 'bold 11px sans-serif';
-    ctx.fillText(`★${curChStars}/${curChLen * 3 * stats.gameCount} ${this.chapterDropdownOpen ? '▲' : '▼'}`, padX + ddW - 10, curY + ddH * 0.5 + 0.5);
+    ctx.fillText(`★${curChStars}/${curChMaxStars} ${this.chapterDropdownOpen ? '▲' : '▼'}`, padX + ddW - 10, curY + ddH * 0.5 + 0.5);
     this.addHit('dd-bar', padX, curY, ddW, ddH, 'toggle-dd', null, 5);
 
     const jumpX = padX + ddW + 6;
@@ -463,6 +740,7 @@
     const ddBottomY = curY + ddH;
     curY += ddH + 8;
 
+    // 3. O(1) Virtualized 10,000-Level Viewport (Dual-Mode Cards)
     const botBarH = 48;
     const streamH = this.H - this.botSafe - botBarH - 8 - curY;
     this.mapViewportBox = { x: padX, y: curY, w: cardW, h: streamH };
@@ -470,14 +748,20 @@
     ctx.save();
     this.roundRect(ctx, padX, curY, cardW, streamH, 18);
     const sbg = ctx.createLinearGradient(0, curY, 0, curY + streamH);
-    sbg.addColorStop(0, '#eef8f3');
-    sbg.addColorStop(0.5, '#fff7ed');
-    sbg.addColorStop(1, '#f8eefc');
+    if (activeGame && activeGame.darkTheme) {
+      sbg.addColorStop(0, '#131628');
+      sbg.addColorStop(0.5, '#19152c');
+      sbg.addColorStop(1, '#101424');
+    } else {
+      sbg.addColorStop(0, '#eef8f3');
+      sbg.addColorStop(0.5, '#fff7ed');
+      sbg.addColorStop(1, '#f8eefc');
+    }
     ctx.fillStyle = sbg;
     ctx.fill();
     ctx.clip();
 
-    ctx.strokeStyle = 'rgba(234, 168, 86, 0.32)';
+    ctx.strokeStyle = (activeGame && activeGame.darkTheme) ? 'rgba(139, 92, 246, 0.22)' : 'rgba(234, 168, 86, 0.32)';
     ctx.lineWidth = 10;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -491,14 +775,15 @@
 
     let vy = 12;
     let frontierOffsetY = 0;
-    const nodeW = Math.floor((cardW - 20) * 0.90);
-    const nodeH = 70;
+    const nodeW = Math.floor((cardW - 20) * 0.92);
+    const nodeH = 72;
     const rowStep = nodeH + 10;
 
     for (let cIdx = 0; cIdx < CHAPTERS.length; cIdx++) {
       const ch = CHAPTERS[cIdx];
       this.chapterAnchorsY[ch.id] = ch.id === 1 ? 0 : Math.max(0, vy - 8);
       const gateOpen = this.saves.isGateOpen(ch, slot);
+      const chLabel = getChapterDisplayName(ch, curTab);
 
       const chH = gateOpen ? 28 : 38;
       const chDrawY = curY + vy - this.mapScrollY;
@@ -508,7 +793,7 @@
           ctx.textAlign = 'left';
           ctx.fillStyle = '#3f2310';
           ctx.font = 'bold 12px sans-serif';
-          ctx.fillText(`🔒 ${ch.name}`, padX + 22, chDrawY + chH * 0.5 + 0.5);
+          ctx.fillText(`🔒 ${chLabel}`, padX + 22, chDrawY + chH * 0.5 + 0.5, cardW - 125);
           ctx.textAlign = 'right';
           ctx.fillStyle = '#9a3412';
           ctx.font = 'bold 11.5px sans-serif';
@@ -522,13 +807,13 @@
             }
           }
         } else {
-          ctx.fillStyle = 'rgba(224, 179, 124, 0.25)';
+          ctx.fillStyle = (activeGame && activeGame.darkTheme) ? 'rgba(139, 92, 246, 0.24)' : 'rgba(224, 179, 124, 0.25)';
           this.roundRect(ctx, padX + 14, chDrawY, cardW - 28, chH, 9);
           ctx.fill();
           ctx.textAlign = 'center';
-          ctx.fillStyle = '#6b3812';
+          ctx.fillStyle = (activeGame && activeGame.darkTheme) ? '#e9d5ff' : '#6b3812';
           ctx.font = 'bold 11.5px sans-serif';
-          ctx.fillText(`${ch.name} (${ch.startLevel}-${ch.endLevel}关)`, padX + cardW * 0.5, chDrawY + chH * 0.5 + 0.5);
+          ctx.fillText(`${chLabel} (${ch.startLevel}-${ch.endLevel}关)`, padX + cardW * 0.5, chDrawY + chH * 0.5 + 0.5, cardW - 44);
         }
       }
       vy += chH + 10;
@@ -561,78 +846,203 @@
         const isFrontier = acc.unlocked && gIdx === frontierIdx;
 
         if (drawY + nodeH >= curY - 12 && drawY <= curY + streamH + 12) {
-          this.drawTactileButton(ctx, nx, drawY, nodeW, nodeH, 15, isFrontier ? 'amber' : (acc.unlocked ? 'cream' : 'muted'));
-
-          const thumb = this.getLevelThumbCanvas(lvl, !acc.unlocked);
-          ctx.save();
-          this.roundRect(ctx, nx + 8, drawY + 10, 52, 50, 9);
-          ctx.clip();
-          ctx.drawImage(thumb, nx + 8, drawY + 10, 52, 50);
-          ctx.restore();
-          ctx.lineWidth = 1.4;
-          ctx.strokeStyle = isFrontier ? '#b45309' : '#d6b084';
-          this.roundRect(ctx, nx + 8, drawY + 10, 52, 50, 9);
-          ctx.stroke();
-
-          const tx = nx + 68;
-          const rightBadgeW = isFrontier ? 44 : 26;
-          const titleMaxW = Math.max(84, nodeW - 68 - rightBadgeW - 6);
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          ctx.fillStyle = acc.unlocked ? '#3f2310' : '#786655';
-          ctx.font = lvl.id >= 1000 ? 'bold 12.5px sans-serif' : 'bold 13.5px sans-serif';
-          ctx.fillText(`第 ${lvl.id} 关 · ${lvl.title}`, tx, drawY + 22, titleMaxW);
-
-          if (isFrontier) {
-            ctx.fillStyle = '#059669';
-            this.roundRect(ctx, nx + nodeW - 44, drawY + 12, 36, 18, 9);
+          const isDarkCard = !!(activeGame && activeGame.darkTheme);
+          if (isDarkCard) {
+            ctx.save();
+            ctx.fillStyle = !acc.unlocked ? 'rgba(30, 34, 52, 0.72)' : (isFrontier ? '#2a1f45' : '#1b1f36');
+            this.roundRect(ctx, nx, drawY, nodeW, nodeH, 15);
             ctx.fill();
-            ctx.textAlign = 'center';
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 10px sans-serif';
-            ctx.fillText('当前', nx + nodeW - 26, drawY + 21.5);
-          } else if (!acc.unlocked) {
-            ctx.textAlign = 'right';
-            ctx.fillStyle = '#8c7662';
-            ctx.font = 'bold 11px sans-serif';
-            ctx.fillText('🔒', nx + nodeW - 10, drawY + 22);
+            ctx.lineWidth = isFrontier ? 2 : 1.3;
+            ctx.strokeStyle = !acc.unlocked ? 'rgba(100, 116, 139, 0.35)' : (isFrontier ? '#ec4899' : '#4c3f7a');
+            ctx.stroke();
+            ctx.restore();
+          } else {
+            this.drawTactileButton(ctx, nx, drawY, nodeW, nodeH, 15, isFrontier ? 'amber' : (acc.unlocked ? 'cream' : 'muted'));
           }
 
-          // Independent Per-Game Star Pills Row
-          const badgeAvailW = nodeW - 76;
-          const badgeGap = 6;
-          const badgeW = Math.floor((badgeAvailW - badgeGap * (GAMES.length - 1)) / Math.max(1, GAMES.length));
-          const badgeY = drawY + 37;
-          const badgeH = 23;
-          GAMES.forEach((g, gPos) => {
-            const bx = tx + gPos * (badgeW + badgeGap);
-            const gStars = getGameLevelStars(slot, g.id, lvl.id);
-            const isBlade = g.id === 'blade';
-            ctx.fillStyle = !acc.unlocked
-              ? 'rgba(148, 130, 112, 0.16)'
-              : (isBlade ? 'rgba(30, 27, 48, 0.88)' : 'rgba(254, 243, 199, 0.92)');
-            this.roundRect(ctx, bx, badgeY, badgeW, badgeH, 8);
-            ctx.fill();
-            ctx.lineWidth = 1;
-            ctx.strokeStyle = !acc.unlocked
-              ? 'rgba(148, 130, 112, 0.3)'
-              : (gStars > 0 ? (isBlade ? '#ec4899' : '#f59e0b') : 'rgba(180, 140, 100, 0.35)');
-            ctx.stroke();
+          const thumbX = nx + 9;
+          const thumbY = drawY + 10;
+          const thumbW = 52;
+          const thumbH = 52;
+          const tx = nx + 69;
 
-            ctx.textAlign = 'center';
+          if (curTab === 'all') {
+            // --- MODE A: ALL-COLLECTION PARALLEL OVERVIEW (NEUTRAL, SCALABLE TO N GAMES) ---
+            const lvSum = getLevelIndependentStarSum(slot, lvl.id);
+            const maxLvStars = GAMES.length * 3;
+            drawCollectionProgressBadge(ctx, this, thumbX, thumbY, thumbW, thumbH, lvSum, maxLvStars, acc.unlocked, isFrontier);
+
+            const rightBadgeW = isFrontier ? 44 : 46;
+            const titleMaxW = Math.max(84, nodeW - 69 - rightBadgeW - 8);
+            ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
-            ctx.font = 'bold 10.5px sans-serif';
-            ctx.fillStyle = !acc.unlocked
-              ? '#8c7662'
-              : (gStars > 0 ? (isBlade ? '#fbbf24' : '#b45309') : (isBlade ? '#94a3b8' : '#a16207'));
-            ctx.fillText(`${g.icon} ${formatStarsCompact(gStars)}`, bx + badgeW * 0.5, badgeY + badgeH * 0.5 + 0.5, badgeW - 6);
-          });
+            ctx.fillStyle = acc.unlocked ? '#3f2310' : '#786655';
+            ctx.font = '900 13.5px sans-serif';
+            const statusSuffix = !acc.unlocked
+              ? '未解锁'
+              : (lvSum >= maxLvStars ? '全玩法三星' : (lvSum > 0 ? `已获 ★${lvSum}/${maxLvStars}` : '待挑战'));
+            ctx.fillText(`第 ${lvl.id} 关 · ${statusSuffix}`, tx, drawY + 22, titleMaxW);
 
-          if (!this.chapterDropdownOpen && !this.modal) {
-            const clipTop = Math.max(curY, drawY);
-            const clipBot = Math.min(curY + streamH, drawY + nodeH);
-            if (clipBot > clipTop) {
-              this.addHit(`lv-${lvl.id}`, nx, clipTop, nodeW, clipBot - clipTop, 'tap-level', gIdx, 1);
+            if (isFrontier) {
+              ctx.fillStyle = '#059669';
+              this.roundRect(ctx, nx + nodeW - 44, drawY + 12, 36, 18, 9);
+              ctx.fill();
+              ctx.textAlign = 'center';
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 10px sans-serif';
+              ctx.fillText('当前', nx + nodeW - 26, drawY + 21.5);
+            } else if (!acc.unlocked) {
+              ctx.textAlign = 'right';
+              ctx.fillStyle = '#8c7662';
+              ctx.font = 'bold 11px sans-serif';
+              ctx.fillText('🔒', nx + nodeW - 10, drawY + 22);
+            } else {
+              ctx.textAlign = 'right';
+              ctx.fillStyle = '#9a5219';
+              ctx.font = 'bold 10.5px sans-serif';
+              ctx.fillText('选玩法 ▸', nx + nodeW - 10, drawY + 22);
+            }
+
+            // Adaptive Star Row: <= 3 games -> per-game pills; >= 4 games -> summary bar + dots
+            const badgeAvailW = nodeW - 77;
+            const badgeY = drawY + 38;
+            const badgeH = 23;
+            if (GAMES.length <= 3) {
+              const badgeGap = 6;
+              const badgeW = Math.floor((badgeAvailW - badgeGap * (GAMES.length - 1)) / Math.max(1, GAMES.length));
+              GAMES.forEach((g, gPos) => {
+                const bx = tx + gPos * (badgeW + badgeGap);
+                const gStars = getGameLevelStars(slot, g.id, lvl.id);
+                const isBlade = g.id === 'blade';
+                ctx.fillStyle = !acc.unlocked
+                  ? 'rgba(148, 130, 112, 0.16)'
+                  : (isBlade ? 'rgba(30, 27, 48, 0.88)' : 'rgba(254, 243, 199, 0.92)');
+                this.roundRect(ctx, bx, badgeY, badgeW, badgeH, 8);
+                ctx.fill();
+                ctx.lineWidth = 1;
+                ctx.strokeStyle = !acc.unlocked
+                  ? 'rgba(148, 130, 112, 0.3)'
+                  : (gStars > 0 ? (isBlade ? '#ec4899' : '#f59e0b') : 'rgba(180, 140, 100, 0.35)');
+                ctx.stroke();
+
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.font = 'bold 10.5px sans-serif';
+                ctx.fillStyle = !acc.unlocked
+                  ? '#8c7662'
+                  : (gStars > 0 ? (isBlade ? '#fbbf24' : '#b45309') : (isBlade ? '#94a3b8' : '#a16207'));
+                ctx.fillText(`${g.icon} ${formatStarsCompact(gStars)}`, bx + badgeW * 0.5, badgeY + badgeH * 0.5 + 0.5, badgeW - 6);
+              });
+            } else {
+              let clearedCount = 0;
+              GAMES.forEach((g) => { if (getGameLevelStars(slot, g.id, lvl.id) > 0) clearedCount++; });
+              ctx.fillStyle = !acc.unlocked ? 'rgba(148,130,112,0.16)' : 'rgba(254,243,199,0.88)';
+              this.roundRect(ctx, tx, badgeY, badgeAvailW, badgeH, 8);
+              ctx.fill();
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'middle';
+              ctx.fillStyle = !acc.unlocked ? '#8c7662' : '#78350f';
+              ctx.font = 'bold 10.5px sans-serif';
+              ctx.fillText(`已通 ${clearedCount}/${GAMES.length} 玩法 · ★${lvSum}/${maxLvStars}`, tx + 8, badgeY + badgeH * 0.5 + 0.5, badgeAvailW - 54);
+              // Compact status dots on right
+              const dotStart = tx + badgeAvailW - 10;
+              for (let di = 0; di < Math.min(6, GAMES.length); di++) {
+                const dg = GAMES[GAMES.length - 1 - di];
+                const ds = getGameLevelStars(slot, dg.id, lvl.id);
+                ctx.beginPath();
+                ctx.arc(dotStart - di * 8, badgeY + badgeH * 0.5, 2.8, 0, Math.PI * 2);
+                ctx.fillStyle = ds >= 3 ? '#f59e0b' : (ds > 0 ? '#10b981' : 'rgba(148,130,112,0.35)');
+                ctx.fill();
+              }
+            }
+
+            if (!this.chapterDropdownOpen && !this.modal) {
+              const clipTop = Math.max(curY, drawY);
+              const clipBot = Math.min(curY + streamH, drawY + nodeH);
+              if (clipBot > clipTop) {
+                this.addHit(`lv-${lvl.id}`, nx, clipTop, nodeW, clipBot - clipTop, 'tap-level', gIdx, 1);
+              }
+            }
+          } else {
+            // --- MODE B: SINGLE-GAME FOCUS MODE (OWN TITLE, OWN THUMB, 1-TAP DIRECT LAUNCH) ---
+            const meta = getGameLevelMetaSafe(activeGame, lvl, this);
+            if (typeof meta.renderThumb === 'function') {
+              meta.renderThumb(ctx, thumbX, thumbY, thumbW, thumbH, !acc.unlocked);
+            } else {
+              drawCollectionProgressBadge(ctx, this, thumbX, thumbY, thumbW, thumbH, getGameLevelStars(slot, activeGame.id, lvl.id), 3, acc.unlocked, isFrontier);
+            }
+
+            const gStars = getGameLevelStars(slot, activeGame.id, lvl.id);
+            const switchW = 42;
+            const titleMaxW = Math.max(84, nodeW - 69 - switchW - 12);
+
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = isDarkCard ? (acc.unlocked ? '#f8fafc' : '#64748b') : (acc.unlocked ? '#3f2310' : '#786655');
+            ctx.font = lvl.id >= 1000 ? 'bold 12.5px sans-serif' : 'bold 13.5px sans-serif';
+            ctx.fillText(`第 ${lvl.id} 关 · ${meta.title}`, tx, drawY + 21, titleMaxW);
+
+            // Subtitle (level stats / parameters)
+            if (meta.subtitle) {
+              ctx.fillStyle = isDarkCard ? '#94a3b8' : '#8a5a32';
+              ctx.font = 'bold 10.5px sans-serif';
+              ctx.fillText(meta.subtitle, tx, drawY + 39, titleMaxW);
+            }
+
+            // Enlarged Single-Game Stars Row
+            ctx.fillStyle = !acc.unlocked ? '#8c7662' : (gStars > 0 ? '#f59e0b' : (isDarkCard ? '#64748b' : '#b8946e'));
+            ctx.font = 'bold 12px sans-serif';
+            ctx.fillText(formatStarsCompact(gStars), tx, drawY + 56);
+            if (isFrontier) {
+              ctx.fillStyle = '#10b981';
+              this.roundRect(ctx, tx + 44, drawY + 48, 34, 16, 8);
+              ctx.fill();
+              ctx.textAlign = 'center';
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 9.5px sans-serif';
+              ctx.fillText('当前', tx + 61, drawY + 56.5);
+            }
+
+            // Right compact "切换" button (to pick another game for this level) or lock icon
+            if (acc.unlocked) {
+              const swX = nx + nodeW - switchW - 8;
+              const swY = drawY + 21;
+              const swH = 30;
+              ctx.fillStyle = isDarkCard ? 'rgba(255,255,255,0.09)' : 'rgba(217,119,6,0.12)';
+              this.roundRect(ctx, swX, swY, switchW, swH, 9);
+              ctx.fill();
+              ctx.lineWidth = 1;
+              ctx.strokeStyle = isDarkCard ? 'rgba(236,72,153,0.45)' : 'rgba(217,119,6,0.32)';
+              ctx.stroke();
+              ctx.textAlign = 'center';
+              ctx.fillStyle = isDarkCard ? '#f9a8d4' : '#9a5219';
+              ctx.font = 'bold 10.5px sans-serif';
+              ctx.fillText('切换', swX + switchW * 0.5, swY + swH * 0.5 + 0.5);
+
+              if (!this.chapterDropdownOpen && !this.modal) {
+                const clipTop = Math.max(curY, drawY);
+                const clipBot = Math.min(curY + streamH, drawY + nodeH);
+                if (clipBot > clipTop) {
+                  this.addHit(`lv-${lvl.id}`, nx, clipTop, nodeW - switchW - 10, clipBot - clipTop, 'tap-level-direct', { gIdx, gameId: activeGame.id }, 1);
+                  const swTop = Math.max(curY, swY);
+                  const swBot = Math.min(curY + streamH, swY + swH);
+                  if (swBot > swTop) {
+                    this.addHit(`lv-sw-${lvl.id}`, swX, swTop, switchW, swBot - swTop, 'switch-level-game', gIdx, 2);
+                  }
+                }
+              }
+            } else {
+              ctx.textAlign = 'right';
+              ctx.fillStyle = '#8c7662';
+              ctx.font = 'bold 12px sans-serif';
+              ctx.fillText('🔒', nx + nodeW - 12, drawY + nodeH * 0.5);
+              if (!this.chapterDropdownOpen && !this.modal) {
+                const clipTop = Math.max(curY, drawY);
+                const clipBot = Math.min(curY + streamH, drawY + nodeH);
+                if (clipBot > clipTop) {
+                  this.addHit(`lv-${lvl.id}`, nx, clipTop, nodeW, clipBot - clipTop, 'tap-level', gIdx, 1);
+                }
+              }
             }
           }
         }
@@ -650,10 +1060,11 @@
 
     ctx.restore();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = '#dca970';
+    ctx.strokeStyle = (activeGame && activeGame.darkTheme) ? '#4c3f7a' : '#dca970';
     this.roundRect(ctx, padX, curY, cardW, streamH, 18);
     ctx.stroke();
 
+    // 4. Bottom Primary CTA Bar (Tab-Aware Direct Play or Multi-Game Picker)
     const botY = curY + streamH + 8;
     const ruleW = 58;
     const playW = cardW - ruleW - 8;
@@ -663,9 +1074,9 @@
     ctx.font = 'bold 15px sans-serif';
     ctx.textAlign = 'center';
     const fLvl = CAMPAIGN_LEVELS[frontierIdx];
-    const playTxt = slot.midGame
+    const playTxt = (slot.midGame && (!activeGame || activeGame.id === 'sand'))
       ? `▶ 继续第 ${slot.midGame.levelId} 关`
-      : `▶ 选择第 ${fLvl.id} 关玩法`;
+      : (activeGame ? `▶ 游玩第 ${fLvl.id} 关 · ${activeGame.shortName}` : `▶ 选择第 ${fLvl.id} 关玩法`);
     ctx.fillText(playTxt, padX + playW * 0.5, botY + botBarH * 0.5 + 0.5);
     this.addHit('quick-play', padX, botY, playW, botBarH, 'quick-play', null, 2);
 
@@ -675,6 +1086,7 @@
     ctx.fillText('玩法', padX + playW + 8 + ruleW * 0.5, botY + botBarH * 0.5 + 0.5);
     this.addHit('map-help', padX + playW + 8, botY, ruleW, botBarH, 'open-help', null, 2);
 
+    // 5. Floating Chapter Dropdown Menu Overlay (Tab-Aware Chapter Names & Stars)
     if (this.chapterDropdownOpen) {
       const menuY = ddBottomY + 5;
       const menuH = Math.min(264, streamH - 12);
@@ -696,11 +1108,10 @@
         if (iy + itemH < menuY || iy > menuY + menuH) return;
         const open = this.saves.isGateOpen(ch, slot);
         const chLen = ch.endLevel - ch.startLevel + 1;
-        let stSum = 0;
-        for (let lid = ch.startLevel; lid <= ch.endLevel; lid++) {
-          stSum += getLevelIndependentStarSum(slot, lid);
-        }
+        const stSum = getChapterStarsForTab(slot, ch, curTab);
+        const stMax = chLen * 3 * (curTab === 'all' ? stats.gameCount : 1);
         const isSel = ch.id === this.activeDropdownChapterId;
+        const chTitle = getChapterDisplayName(ch, curTab);
 
         ctx.fillStyle = isSel ? '#fde68a' : 'rgba(226, 185, 138, 0.16)';
         this.roundRect(ctx, padX + 8, iy, cardW - 16, itemH, 9);
@@ -709,11 +1120,11 @@
         ctx.textAlign = 'left';
         ctx.fillStyle = '#3f2310';
         ctx.font = 'bold 11.5px sans-serif';
-        ctx.fillText(`${open ? '●' : '🔒'} ${ch.name} (${ch.startLevel}-${ch.endLevel})`, padX + 14, iy + itemH * 0.5, cardW - 116);
+        ctx.fillText(`${open ? '●' : '🔒'} ${chTitle} (${ch.startLevel}-${ch.endLevel})`, padX + 14, iy + itemH * 0.5, cardW - 116);
 
         ctx.textAlign = 'right';
         ctx.fillStyle = '#b45309';
-        ctx.fillText(`★${stSum}/${chLen * 3 * stats.gameCount}`, padX + cardW - 14, iy + itemH * 0.5);
+        ctx.fillText(`★${stSum}/${stMax}`, padX + cardW - 14, iy + itemH * 0.5);
 
         const cTop = Math.max(menuY, iy), cBot = Math.min(menuY + menuH, iy + itemH);
         if (cBot > cTop) {
@@ -726,11 +1137,13 @@
     }
   }
 
+  // Hook into MiniGameEngine once booted
   function attachEngineHooks() {
     const eng = getEngine();
     if (!eng || eng.__bgcHooked) return;
     eng.__bgcHooked = true;
 
+    // 1. Independent multi-game total & max star calculation on SaveManager
     eng.saves.getTotalStars = function (slot = this.getActiveSlot()) {
       return getParallelStats(slot).totalStarsSum;
     };
@@ -738,12 +1151,46 @@
       return window.SandBlockGame.CAMPAIGN_LEVELS.length * 3 * Math.max(1, GAMES.length);
     };
 
+    // 2. Replace Splash & Saga Map renderers with Dual-Mode Multi-Game versions
     eng.renderSplash = renderMultiGameSplash.bind(eng);
     eng.renderMapScreen = renderMultiGameMapScreen.bind(eng);
 
+    // 3. Intercept map actions (tabs, header actions, direct launch, picker, quick-play)
     const origExecuteAction = eng.executeAction.bind(eng);
     eng.executeAction = function (action, payload) {
-      if (action === 'tap-level') {
+      if (action === 'select-hub-tab') {
+        this.chapterDropdownOpen = false;
+        setActiveTab(payload, this.saves.getActiveSlot());
+        return;
+      }
+      if (action === 'hub-tab-scroll') {
+        tabScrollOffset += Number(payload) || 0;
+        return;
+      }
+      if (action === 'hub-header-action') {
+        this.chapterDropdownOpen = false;
+        const g = payload && getGameById(payload.gameId);
+        const act = g && g.headerActions && g.headerActions.find((a) => a.id === payload.actionId);
+        if (act && typeof act.onClick === 'function') act.onClick(this);
+        return;
+      }
+      if (action === 'tap-level-direct') {
+        this.chapterDropdownOpen = false;
+        const gIdx = payload && payload.gIdx;
+        const lvl = window.SandBlockGame.CAMPAIGN_LEVELS[gIdx];
+        const slot = this.saves.getActiveSlot();
+        const acc = this.saves.getLevelAccess(lvl.id, slot);
+        if (!acc.unlocked) {
+          if (acc.reason === 'star_gate') this.modal = { type: 'gate', chapter: acc.chapter };
+          else this.showToast(`通关第 ${acc.prevLevelId} 关解锁`);
+          return;
+        }
+        const g = getGameById(payload.gameId);
+        if (g) launchGameLevel(g, gIdx, lvl, this);
+        else openLevelPicker(gIdx);
+        return;
+      }
+      if (action === 'switch-level-game' || action === 'tap-level') {
         this.chapterDropdownOpen = false;
         const lvl = window.SandBlockGame.CAMPAIGN_LEVELS[payload];
         const slot = this.saves.getActiveSlot();
@@ -758,15 +1205,25 @@
       }
       if (action === 'quick-play') {
         const slot = this.saves.getActiveSlot();
-        if (!slot.midGame) {
-          this.chapterDropdownOpen = false;
-          openLevelPicker(this.saves.getFrontierIndex(slot));
-          return;
+        const curTab = getActiveTab(slot);
+        const activeGame = curTab === 'all' ? null : getGameById(curTab);
+        if (slot.midGame && (!activeGame || activeGame.id === 'sand')) {
+          return origExecuteAction(action, payload);
         }
+        this.chapterDropdownOpen = false;
+        const fIdx = this.saves.getFrontierIndex(slot);
+        if (activeGame) {
+          const fLvl = window.SandBlockGame.CAMPAIGN_LEVELS[fIdx];
+          launchGameLevel(activeGame, fIdx, fLvl, this);
+        } else {
+          openLevelPicker(fIdx);
+        }
+        return;
       }
       return origExecuteAction(action, payload);
     };
 
+    // 4. Record Sand wins into independent gameStars.sand
     const origCheckVictory = eng.checkVictory.bind(eng);
     eng.checkVictory = function () {
       const wasWon = this.state && this.state.won;
@@ -782,7 +1239,9 @@
       return res;
     };
 
-    ensureParallelStore(eng.saves.getActiveSlot());
+    const activeSlot = eng.saves.getActiveSlot();
+    ensureParallelStore(activeSlot);
+    getActiveTab(activeSlot);
   }
 
   function waitForBoot() {
@@ -796,6 +1255,9 @@
     window.BlueGameCollection = {
       GAMES,
       registerGame,
+      getActiveTab,
+      setActiveTab,
+      getNeutralChapterName,
       openLevelPicker,
       closeLevelPicker,
       launchSandLevel,
