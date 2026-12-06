@@ -1346,6 +1346,21 @@
         stopDefaultBgm();
       }
 
+      let cachedNoiseBuf = null;
+      function getNoiseBuffer(ctx) {
+        if (cachedNoiseBuf && cachedNoiseBuf.sampleRate === ctx.sampleRate) return cachedNoiseBuf;
+        try {
+          const len = Math.floor((ctx.sampleRate || 44100) * 0.5);
+          const buf = ctx.createBuffer(1, len, ctx.sampleRate || 44100);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+          cachedNoiseBuf = buf;
+          return buf;
+        } catch (e) {
+          return null;
+        }
+      }
+
       function startCustomBgmLoop(bankId) {
         const tracks = getBankTracks(bankId);
         const st = getChannelState(bankId);
@@ -1357,6 +1372,8 @@
 
         const idx = (st.trackIdx || 0) % tracks.length;
         const p = tracks[idx];
+        const noiseBuf = getNoiseBuffer(sfx.ctx);
+
         sfx.customBgmTimer = setInterval(() => {
           if (sfx.bgmBankId !== bankId || getChannelState(bankId).muted || !sfx.ctx) {
             stopCustomBgm();
@@ -1364,98 +1381,185 @@
           }
           try {
             if (sfx.ctx.state === 'suspended' && sfx.ctx.resume) sfx.ctx.resume();
-            const t = sfx.ctx.currentTime;
+            const ctx = sfx.ctx;
+            const t = ctx.currentTime;
             const step = sfx.customBgmStep % p.melody.length;
+            const beat16 = step % 16;
             const f = p.melody[step];
 
-            // Lead synth + shimmer octave
+            // 1. Detuned Cyberpunk Supersaw / Acid Lead with Resonant Filter Sweep
             if (f > 0) {
-              const o = sfx.ctx.createOscillator();
-              const g = sfx.ctx.createGain();
-              o.type = p.waveMain || 'sawtooth';
-              o.frequency.setValueAtTime(f, t);
-              const filter = sfx.ctx.createBiquadFilter();
+              const leadLen = p.noteLen || 0.22;
+              const filter = ctx.createBiquadFilter();
               filter.type = 'lowpass';
-              filter.frequency.setValueAtTime(p.cutoff || 2200, t);
-              g.gain.setValueAtTime(0.044, t);
-              g.gain.exponentialRampToValueAtTime(0.0008, t + (p.noteLen || 0.19));
-              o.connect(filter); filter.connect(g); g.connect(sfx.ctx.destination);
-              o.start(t); o.stop(t + (p.noteLen || 0.21));
+              filter.Q.setValueAtTime(p.leadQ || 4.8, t);
+              filter.frequency.setValueAtTime((p.cutoff || 2600) * 1.45, t);
+              filter.frequency.exponentialRampToValueAtTime(Math.max(420, (p.cutoff || 2600) * 0.38), t + leadLen);
+
+              const lg = ctx.createGain();
+              lg.gain.setValueAtTime(0.001, t);
+              lg.gain.linearRampToValueAtTime(0.042, t + 0.012);
+              lg.gain.exponentialRampToValueAtTime(0.0008, t + leadLen);
+              filter.connect(lg);
+              lg.connect(ctx.destination);
+
+              const detunes = p.detune ? [-p.detune, p.detune] : [-8, 8];
+              detunes.forEach((dtVal) => {
+                const o = ctx.createOscillator();
+                o.type = p.waveMain || 'sawtooth';
+                o.frequency.setValueAtTime(f, t);
+                if (o.detune && o.detune.setValueAtTime) o.detune.setValueAtTime(dtVal, t);
+                o.connect(filter);
+                o.start(t);
+                o.stop(t + leadLen + 0.02);
+              });
 
               if (p.waveSub) {
-                const o2 = sfx.ctx.createOscillator();
-                const g2 = sfx.ctx.createGain();
+                const o2 = ctx.createOscillator();
+                const g2 = ctx.createGain();
                 o2.type = p.waveSub;
-                o2.frequency.setValueAtTime(f * (p.subMult || 2), t);
-                g2.gain.setValueAtTime(0.015, t);
-                g2.gain.exponentialRampToValueAtTime(0.0005, t + 0.1);
-                o2.connect(g2); g2.connect(sfx.ctx.destination);
-                o2.start(t); o2.stop(t + 0.11);
+                o2.frequency.setValueAtTime(f * (p.subMult || 0.5), t);
+                g2.gain.setValueAtTime(0.018, t);
+                g2.gain.exponentialRampToValueAtTime(0.0005, t + leadLen * 0.85);
+                o2.connect(g2); g2.connect(ctx.destination);
+                o2.start(t); o2.stop(t + leadLen);
               }
             }
 
-            // Arpeggiated power chords
-            if (p.chords && p.chords.length && step % 4 === 0) {
-              const ch = p.chords[Math.floor(step / 8) % p.chords.length];
+            // 2. Rapid 16th-Note Cybernetic Arpeggiator Pulse
+            if (p.arp && p.arp.length) {
+              const af = p.arp[step % p.arp.length];
+              if (af > 0) {
+                const ao = ctx.createOscillator();
+                const aftr = ctx.createBiquadFilter();
+                const ag = ctx.createGain();
+                ao.type = 'sawtooth';
+                ao.frequency.setValueAtTime(af, t);
+                aftr.type = 'bandpass';
+                aftr.frequency.setValueAtTime(1400 + (beat16 % 4) * 320, t);
+                aftr.Q.setValueAtTime(2.5, t);
+                ag.gain.setValueAtTime(0.018, t);
+                ag.gain.exponentialRampToValueAtTime(0.0005, t + 0.09);
+                ao.connect(aftr); aftr.connect(ag); ag.connect(ctx.destination);
+                ao.start(t); ao.stop(t + 0.1);
+              }
+            }
+
+            // 3. Dark Synthwave Pad Chords (swells on bar boundaries)
+            if (p.chords && p.chords.length && beat16 === 0) {
+              const ch = p.chords[Math.floor(step / 16) % p.chords.length];
               ch.forEach((cf) => {
-                const co = sfx.ctx.createOscillator();
-                const cg = sfx.ctx.createGain();
-                co.type = 'triangle';
+                const co = ctx.createOscillator();
+                const cftr = ctx.createBiquadFilter();
+                const cg = ctx.createGain();
+                co.type = 'sawtooth';
                 co.frequency.setValueAtTime(cf, t);
-                cg.gain.setValueAtTime(0.022, t);
-                cg.gain.exponentialRampToValueAtTime(0.0006, t + 0.34);
-                co.connect(cg); cg.connect(sfx.ctx.destination);
-                co.start(t); co.stop(t + 0.36);
+                cftr.type = 'lowpass';
+                cftr.frequency.setValueAtTime(920, t);
+                cg.gain.setValueAtTime(0.001, t);
+                cg.gain.linearRampToValueAtTime(0.016, t + 0.08);
+                cg.gain.exponentialRampToValueAtTime(0.0006, t + 0.65);
+                co.connect(cftr); cftr.connect(cg); cg.connect(ctx.destination);
+                co.start(t); co.stop(t + 0.68);
               });
             }
 
-            // Driving bassline
-            if (p.bass && p.bass.length && step % 2 === 0) {
-              const bf = p.bass[Math.floor(step / 2) % p.bass.length];
+            // 4. Pumping Cyberpunk Reese / Acid Bassline (16th-note pulse with resonant pluck)
+            if (p.bass && p.bass.length) {
+              const bf = p.bass[step % p.bass.length];
               if (bf > 0) {
-                const bo = sfx.ctx.createOscillator();
-                const bg = sfx.ctx.createGain();
-                bo.type = 'sawtooth';
-                bo.frequency.setValueAtTime(bf, t);
-                const bflt = sfx.ctx.createBiquadFilter();
+                const isKickStep = (beat16 === 0 || beat16 === 8 || (p.drums === 'cyber-double' && (beat16 === 4 || beat16 === 12)));
+                const bflt = ctx.createBiquadFilter();
                 bflt.type = 'lowpass';
-                bflt.frequency.setValueAtTime(480, t);
-                bg.gain.setValueAtTime(0.052, t);
-                bg.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-                bo.connect(bflt); bflt.connect(bg); bg.connect(sfx.ctx.destination);
-                bo.start(t); bo.stop(t + 0.24);
+                bflt.Q.setValueAtTime(p.bassQ || 5.2, t);
+                bflt.frequency.setValueAtTime(p.bassCutoff || 760, t);
+                bflt.frequency.exponentialRampToValueAtTime(160, t + 0.14);
+
+                const bg = ctx.createGain();
+                const peak = isKickStep ? 0.032 : 0.062; // sidechain duck on kick!
+                bg.gain.setValueAtTime(peak, t);
+                bg.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+                bflt.connect(bg); bg.connect(ctx.destination);
+
+                [-5, 5].forEach((bdt) => {
+                  const bo = ctx.createOscillator();
+                  bo.type = 'sawtooth';
+                  bo.frequency.setValueAtTime(bf, t);
+                  if (bo.detune && bo.detune.setValueAtTime) bo.detune.setValueAtTime(bdt, t);
+                  bo.connect(bflt);
+                  bo.start(t); bo.stop(t + 0.16);
+                });
               }
             }
 
-            // Synthesized kick & hi-hat percussion
+            // 5. Industrial Cyberpunk Drums (Heavy 808 Kick + Gated Noise Snare + Metallic 16th Hats)
             if (p.drums) {
-              const beat = step % 8;
-              if (beat === 0 || beat === 4 || (p.drums === 'double' && beat === 6)) {
-                const ko = sfx.ctx.createOscillator();
-                const kg = sfx.ctx.createGain();
+              const isKick = (beat16 === 0 || beat16 === 8) ||
+                (p.drums === 'cyber-four' && (beat16 === 4 || beat16 === 12)) ||
+                (p.drums === 'cyber-double' && (beat16 === 6 || beat16 === 10 || beat16 === 14)) ||
+                (p.drums === 'cyber-industrial' && (beat16 === 3 || beat16 === 10));
+              const isSnare = (beat16 === 4 || beat16 === 12);
+
+              if (isKick) {
+                const ko = ctx.createOscillator();
+                const kg = ctx.createGain();
                 ko.type = 'sine';
-                ko.frequency.setValueAtTime(145, t);
-                ko.frequency.exponentialRampToValueAtTime(42, t + 0.08);
-                kg.gain.setValueAtTime(0.095, t);
-                kg.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
-                ko.connect(kg); kg.connect(sfx.ctx.destination);
-                ko.start(t); ko.stop(t + 0.11);
+                ko.frequency.setValueAtTime(165, t);
+                ko.frequency.exponentialRampToValueAtTime(36, t + 0.095);
+                kg.gain.setValueAtTime(0.13, t);
+                kg.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+                ko.connect(kg); kg.connect(ctx.destination);
+                ko.start(t); ko.stop(t + 0.14);
               }
-              if (beat % 2 === 1) {
-                const ho = sfx.ctx.createOscillator();
-                const hg = sfx.ctx.createGain();
-                ho.type = 'square';
-                ho.frequency.setValueAtTime(6400 + (step % 3) * 900, t);
-                hg.gain.setValueAtTime(0.011, t);
-                hg.gain.exponentialRampToValueAtTime(0.0004, t + 0.032);
-                ho.connect(hg); hg.connect(sfx.ctx.destination);
-                ho.start(t); ho.stop(t + 0.036);
+
+              if (isSnare) {
+                // Punchy snare body
+                const so = ctx.createOscillator();
+                const sg = ctx.createGain();
+                so.type = 'triangle';
+                so.frequency.setValueAtTime(210, t);
+                so.frequency.exponentialRampToValueAtTime(95, t + 0.06);
+                sg.gain.setValueAtTime(0.065, t);
+                sg.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+                so.connect(sg); sg.connect(ctx.destination);
+                so.start(t); so.stop(t + 0.09);
+
+                // Gated cyberpunk noise burst
+                if (noiseBuf && typeof ctx.createBufferSource === 'function') {
+                  const ns = ctx.createBufferSource();
+                  ns.buffer = noiseBuf;
+                  const nf = ctx.createBiquadFilter();
+                  nf.type = 'bandpass';
+                  nf.frequency.setValueAtTime(1950, t);
+                  nf.Q.setValueAtTime(1.1, t);
+                  const ng = ctx.createGain();
+                  ng.gain.setValueAtTime(0.075, t);
+                  ng.gain.exponentialRampToValueAtTime(0.0008, t + 0.14);
+                  ns.connect(nf); nf.connect(ng); ng.connect(ctx.destination);
+                  ns.start(t); ns.stop(t + 0.15);
+                }
+              }
+
+              // Crisp metallic 16th hi-hats
+              if (beat16 % 2 === 1 || (p.drums === 'cyber-double' && beat16 % 4 === 2)) {
+                if (noiseBuf && typeof ctx.createBufferSource === 'function') {
+                  const hs = ctx.createBufferSource();
+                  hs.buffer = noiseBuf;
+                  const hf = ctx.createBiquadFilter();
+                  hf.type = 'highpass';
+                  hf.frequency.setValueAtTime(7500, t);
+                  const hg = ctx.createGain();
+                  hg.gain.setValueAtTime(beat16 % 4 === 2 ? 0.024 : 0.015, t);
+                  hg.gain.exponentialRampToValueAtTime(0.0004, t + 0.042);
+                  hs.connect(hf); hf.connect(hg); hg.connect(ctx.destination);
+                  hs.start(t); hs.stop(t + 0.046);
+                }
               }
             }
 
             sfx.customBgmStep++;
           } catch (e) {}
-        }, p.intervalMs || 180);
+        }, p.intervalMs || 130);
       }
 
       sfx.getCurrentTrack = function () {
