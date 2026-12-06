@@ -1,8 +1,9 @@
 /* BlueWebGameCollection — Game #2: 飞刀斩弦 (Blade String Slicer)
- * Intuitive 1:1 Level-to-Layers & Heavy Weapon Evolution Physics:
+ * Intuitive 1:1 Level-to-Layers & Balanced Fast-Spin + Elastic Wall Physics:
  * - Lv.N Blade slices up to N layers in one strike (Lv.1 = 1 layer, Lv.4 = 4 layers, Lv.6 = 6 layers...)
- * - Higher-level blades grow physically LARGER, HEAVIER (higher gravity), and SPIN SLOWER for deliberate weighty strikes
+ * - Higher-level blades grow larger while preserving balanced weight distribution and spinning even crisper
  * - Tap-Only interaction: single tap applies downward force + manual rotational kick
+ * - Elastic side walls actively rebound the blade back toward the center (zero corner sticking)
  * - High-Stakes Leveled Blocker Plates (plate.level >= rope.reqSharpness + 1):
  *   - Tip-down hits Plate with sharpness <= plate.level: Rebounds & drops sharpness by (plate.level - sharpness + 1) (min Lv.1)
  *   - Tip-down hits Plate with sharpness > plate.level: Over-tempered SHATTER destroys plate at cost of -1 sharpness
@@ -65,9 +66,9 @@
       ...base,
       level: lv,
       attackLayers: lv,
-      scale: Math.min(1.85, 0.90 + (lv - 1) * 0.15),
-      gravity: 700 + (lv - 1) * 145,
-      spinMult: Math.max(0.42, 1.0 - (lv - 1) * 0.11)
+      scale: Math.min(1.80, 0.90 + (lv - 1) * 0.14),
+      gravity: 760 + (lv - 1) * 35,
+      spinMult: Math.min(1.55, 1.0 + (lv - 1) * 0.10)
     };
   }
 
@@ -352,10 +353,10 @@
       this.audio.ensure();
       this.audio.playTap();
 
-      const downImpulse = 390 + (spec.level - 1) * 35;
-      st.vy = Math.max(st.vy + downImpulse, 420 + (spec.level - 1) * 30);
-      const maxSpin = 9.5 * spec.spinMult;
-      st.angVel = Math.max(-maxSpin, Math.min(maxSpin, st.angVel + 3.2 * spec.spinMult));
+      const downImpulse = 410 + (spec.level - 1) * 18;
+      st.vy = Math.max(st.vy + downImpulse, 440 + (spec.level - 1) * 15);
+      const maxSpin = 11.5 * spec.spinMult;
+      st.angVel = Math.max(-maxSpin, Math.min(maxSpin, st.angVel + 3.6 * spec.spinMult));
       st.hintFade = Math.max(0, st.hintFade - 0.25);
 
       const railL = 18;
@@ -505,18 +506,21 @@
       const st = this.state;
       const spec = getSharpnessSpec(st.sharpness);
       const { nx, ny } = this.getStringNormal(s);
-      const gravComp = Math.sqrt(spec.gravity / 700);
-      const speed = (speedBoost || 585) * gravComp;
-      const scatter = (Math.random() - 0.5) * 75;
-      st.vxPx = st.vxPx * 0.35 + nx * speed * 1.05 + scatter;
-      st.vxPx = Math.max(-270, Math.min(270, st.vxPx));
-      st.vy = Math.min(-450 * gravComp, ny * speed);
+      const gravComp = Math.sqrt(spec.gravity / 760);
+      const speed = (speedBoost || 600) * gravComp;
+      const scatter = (Math.random() - 0.5) * 70;
+      let centerAssist = 0;
+      if (st.bx < 0.22) centerAssist = 140 * (0.22 - st.bx) / 0.22;
+      else if (st.bx > 0.78) centerAssist = -140 * (st.bx - 0.78) / 0.22;
+      st.vxPx = st.vxPx * 0.32 + nx * speed * 0.98 + scatter + centerAssist;
+      st.vxPx = Math.max(-290, Math.min(290, st.vxPx));
+      st.vy = Math.min(-485 * gravComp, ny * speed);
       st.inSlicePass = false;
       st.strikePowerLeft = 0;
 
       const slopeSign = nx >= 0 ? 1 : -1;
-      const rawSpin = slopeSign * (3.1 + Math.abs(nx) * 5.8) + (Math.random() - 0.5) * 2.0;
-      st.angVel = (st.angVel * 0.3 + rawSpin) * spec.spinMult;
+      const rawSpin = slopeSign * (3.6 + Math.abs(nx) * 5.4) + (Math.random() - 0.5) * 2.2;
+      st.angVel = Math.max(-11.5 * spec.spinMult, Math.min(11.5 * spec.spinMult, (st.angVel * 0.28 + rawSpin) * spec.spinMult));
     }
 
     update(dt) {
@@ -572,21 +576,26 @@
       const spec = getSharpnessSpec(st.sharpness);
 
       st.vy += spec.gravity * dt;
-      st.vxPx *= Math.pow(0.86, dt);
-      st.angVel *= Math.pow(0.76, dt);
+      st.vxPx *= Math.pow(0.90, dt);
+      st.angVel *= Math.pow(0.88, dt);
       st.angle += st.angVel * dt;
 
+      const wallPad = Math.min(0.16, 0.095 + (spec.scale - 0.9) * 0.048);
       st.bx += (st.vxPx * dt) / spanW;
-      if (st.bx < 0.09) {
-        st.bx = 0.09;
-        st.vxPx = Math.abs(st.vxPx) * 0.82;
-        st.angVel = -st.angVel * 0.7 + 1.5 * spec.spinMult;
-        this.spawnSparks(railL + 4, st.by - st.cameraY, '#e2e8f0', 5);
-      } else if (st.bx > 0.91) {
-        st.bx = 0.91;
-        st.vxPx = -Math.abs(st.vxPx) * 0.82;
-        st.angVel = -st.angVel * 0.7 - 1.5 * spec.spinMult;
-        this.spawnSparks(railL + spanW - 4, st.by - st.cameraY, '#e2e8f0', 5);
+      if (st.bx <= wallPad) {
+        st.bx = wallPad + 0.004;
+        const inward = Math.min(320, Math.max(205, Math.abs(st.vxPx) * 1.08));
+        st.vxPx = inward;
+        if (st.vy > -120 && st.vy < 180) st.vy -= 55;
+        st.angVel = Math.max(-10 * spec.spinMult, Math.min(10 * spec.spinMult, -st.angVel * 0.65 + 2.2 * spec.spinMult));
+        this.spawnSparks(railL + 4, st.by - st.cameraY, '#38bdf8', 8);
+      } else if (st.bx >= 1 - wallPad) {
+        st.bx = 1 - wallPad - 0.004;
+        const inward = Math.min(320, Math.max(205, Math.abs(st.vxPx) * 1.08));
+        st.vxPx = -inward;
+        if (st.vy > -120 && st.vy < 180) st.vy -= 55;
+        st.angVel = Math.max(-10 * spec.spinMult, Math.min(10 * spec.spinMult, -st.angVel * 0.65 - 2.2 * spec.spinMult));
+        this.spawnSparks(railL + spanW - 4, st.by - st.cameraY, '#38bdf8', 8);
       }
 
       const prevY = st.by;
@@ -1071,7 +1080,7 @@
         ctx.font = '700 11.5px system-ui, sans-serif';
         ctx.fillStyle = '#cbd5e1';
         ctx.textAlign = 'center';
-        ctx.fillText('Lv.N=一次破N层 · 越强越重越慢 · 避开高阶盾或超阶硬破', this.W * 0.5, this.H - 18);
+        ctx.fillText('Lv.N=一次破N层 · 刀身越大越灵动 · 弹性墙轨弹回中路', this.W * 0.5, this.H - 18);
         ctx.restore();
       }
 
@@ -1089,7 +1098,7 @@
       name: '飞刀斩弦',
       icon: '🗡️',
       tag: '点击博弈',
-      desc: 'Lv.N破N层，进阶重剑慢旋高重力，高阶护盾博弈',
+      desc: 'Lv.N破N层，大刀灵动快旋、弹性墙轨与高阶护盾博弈',
       launch: (levelIndex) => slicer.open(levelIndex)
     });
   }
