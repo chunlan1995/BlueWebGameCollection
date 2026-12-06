@@ -1,15 +1,18 @@
 /* BlueWebGameCollection — Game #2: 飞刀斩弦 (Blade String Slicer)
- * Intuitive 1:1 Level-to-Layers & Balanced Fast-Spin + Elastic Wall Physics:
- * - Lv.N Blade slices up to N layers in one strike (Lv.1 = 1 layer, Lv.4 = 4 layers, Lv.6 = 6 layers...)
- * - Higher-level blades grow larger while preserving balanced weight distribution and spinning even crisper
- * - Tap-Only interaction: single tap applies downward force + manual rotational kick
- * - Elastic side walls actively rebound the blade back toward the center (zero corner sticking)
- * - High-Stakes Leveled Blocker Plates (plate.level >= rope.reqSharpness + 1):
- *   - Tip-down hits Plate with sharpness <= plate.level: Rebounds & drops sharpness by (plate.level - sharpness + 1) (min Lv.1)
- *   - Tip-down hits Plate with sharpness > plate.level: Over-tempered SHATTER destroys plate at cost of -1 sharpness
- *   - Blade-back hits Plate: Safe defensive bounce (preserves weapon tier)
+ * - 1:1 Level-to-Layers: Lv.N weapon slices up to N layers per strike
+ * - Global Spin Speed Cap (MAX_SPIN_VEL = 7.2 rad/s) so rapid tapping stays readable & controllable
+ * - Distinct Evolved Weapon Silhouettes:
+ *   Lv.1 霜影短匕 (Dagger) -> Lv.2 断骨菜刀 (Single-edge Cleaver) -> Lv.3 赤霄炎剑 (Flame Greatsword)
+ *   -> Lv.4 星陨死神镰 (Curved Scythe) -> Lv.5 紫极电锯刃 (Animated Long Chainsaw) -> Lv.6+ 苍穹斩龙刃 (Plasma Saw-Sword)
+ * - Elastic side walls rebound the blade cleanly back toward center
+ * - Reliable Leveled Blocker Plate Collision & Downgrade Risk-Reward:
+ *   - Tip-down hits Plate (sharpness <= plate.level): Rebounds & drops sharpness by (plate.level - sharpness + 1) (min Lv.1)
+ *   - Tip-down hits Plate (sharpness > plate.level): Shatters plate & continues, costing -1 sharpness
+ *   - Blade-back hits Plate: Safe defensive bounce (preserves sharpness)
  */
 (function () {
+  const MAX_SPIN_VEL = 7.2;
+
   const BAND_PALETTE = [
     '#f8fafc', // White
     '#4ade80', // Emerald
@@ -23,12 +26,12 @@
   ];
 
   const SHARPNESS_TIERS = [
-    { level: 1, name: '霜影短匕', blade: '#e2e8f0', edge: '#ffffff', glow: 'rgba(226,232,240,0.45)', hilt: '#94a3b8' },
-    { level: 2, name: '破晓金刃', blade: '#fbbf24', edge: '#fef08a', glow: 'rgba(251,191,36,0.70)',  hilt: '#b45309' },
-    { level: 3, name: '赤霄炎剑', blade: '#f97316', edge: '#fed7aa', glow: 'rgba(249,115,22,0.80)',  hilt: '#dc2626' },
-    { level: 4, name: '星陨光镰', blade: '#ec4899', edge: '#fbcfe8', glow: 'rgba(236,72,153,0.86)',  hilt: '#a21caf' },
-    { level: 5, name: '紫极天罚', blade: '#a855f7', edge: '#e9d5ff', glow: 'rgba(168,85,247,0.90)',  hilt: '#4f46e5' },
-    { level: 6, name: '苍穹斩龙', blade: '#22d3ee', edge: '#cffafe', glow: 'rgba(34,211,238,0.92)',  hilt: '#0369a1' }
+    { level: 1, shape: 'dagger',       reach: 34, name: '霜影短匕',   blade: '#e2e8f0', edge: '#ffffff', glow: 'rgba(226,232,240,0.45)', hilt: '#94a3b8' },
+    { level: 2, shape: 'cleaver',      reach: 34, name: '断骨菜刀',   blade: '#cbd5e1', edge: '#fef08a', glow: 'rgba(251,191,36,0.68)',  hilt: '#92400e' },
+    { level: 3, shape: 'greatsword',   reach: 40, name: '赤霄炎剑',   blade: '#f97316', edge: '#fed7aa', glow: 'rgba(249,115,22,0.82)',  hilt: '#dc2626' },
+    { level: 4, shape: 'scythe',       reach: 38, name: '星陨死神镰', blade: '#ec4899', edge: '#fbcfe8', glow: 'rgba(236,72,153,0.88)',  hilt: '#581c87' },
+    { level: 5, shape: 'chainsaw',     reach: 46, name: '紫极电锯刃', blade: '#a855f7', edge: '#f5d0fe', glow: 'rgba(168,85,247,0.92)',  hilt: '#312e81' },
+    { level: 6, shape: 'dragonslayer', reach: 48, name: '苍穹斩龙刃', blade: '#22d3ee', edge: '#cffafe', glow: 'rgba(34,211,238,0.95)',  hilt: '#0369a1' }
   ];
 
   const PLATE_STYLES = {
@@ -39,6 +42,10 @@
     5: { fill: '#0f172a', accent: '#38bdf8', border: '#22d3ee' },
     6: { fill: '#1e1b4b', accent: '#f472b6', border: '#ec4899' }
   };
+
+  function clampSpin(v) {
+    return Math.max(-MAX_SPIN_VEL, Math.min(MAX_SPIN_VEL, v));
+  }
 
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -56,6 +63,8 @@
       ? SHARPNESS_TIERS[lv - 1]
       : {
           level: lv,
+          shape: 'dragonslayer',
+          reach: 48,
           name: `混沌神兵·${lv}阶`,
           blade: '#38bdf8',
           edge: '#fef08a',
@@ -66,9 +75,9 @@
       ...base,
       level: lv,
       attackLayers: lv,
-      scale: Math.min(1.80, 0.90 + (lv - 1) * 0.14),
-      gravity: 760 + (lv - 1) * 35,
-      spinMult: Math.min(1.55, 1.0 + (lv - 1) * 0.10)
+      scale: Math.min(1.42, 0.94 + (lv - 1) * 0.08),
+      gravity: 760 + (lv - 1) * 30,
+      spinMult: Math.min(1.28, 1.0 + (lv - 1) * 0.05)
     };
   }
 
@@ -353,10 +362,9 @@
       this.audio.ensure();
       this.audio.playTap();
 
-      const downImpulse = 410 + (spec.level - 1) * 18;
-      st.vy = Math.max(st.vy + downImpulse, 440 + (spec.level - 1) * 15);
-      const maxSpin = 11.5 * spec.spinMult;
-      st.angVel = Math.max(-maxSpin, Math.min(maxSpin, st.angVel + 3.6 * spec.spinMult));
+      const downImpulse = 410 + (spec.level - 1) * 16;
+      st.vy = Math.max(st.vy + downImpulse, 440 + (spec.level - 1) * 14);
+      st.angVel = clampSpin(st.angVel + 2.5 * spec.spinMult);
       st.hintFade = Math.max(0, st.hintFade - 0.25);
 
       const railL = 18;
@@ -449,6 +457,7 @@
         cutCount: 0,
         cameraY: 0,
         targetCamY: 0,
+        animTime: 0,
         shake: 0,
         flash: 0,
         flashColor: '#fbbf24',
@@ -519,14 +528,15 @@
       st.strikePowerLeft = 0;
 
       const slopeSign = nx >= 0 ? 1 : -1;
-      const rawSpin = slopeSign * (3.6 + Math.abs(nx) * 5.4) + (Math.random() - 0.5) * 2.2;
-      st.angVel = Math.max(-11.5 * spec.spinMult, Math.min(11.5 * spec.spinMult, (st.angVel * 0.28 + rawSpin) * spec.spinMult));
+      const rawSpin = slopeSign * (3.2 + Math.abs(nx) * 4.2) + (Math.random() - 0.5) * 1.8;
+      st.angVel = clampSpin((st.angVel * 0.25 + rawSpin) * spec.spinMult);
     }
 
     update(dt) {
       const st = this.state;
       const lvl = this.levelDef;
       if (!st || !lvl) return;
+      st.animTime += dt;
 
       for (let i = st.confetti.length - 1; i >= 0; i--) {
         const c = st.confetti[i];
@@ -577,7 +587,7 @@
 
       st.vy += spec.gravity * dt;
       st.vxPx *= Math.pow(0.90, dt);
-      st.angVel *= Math.pow(0.88, dt);
+      st.angVel = clampSpin(st.angVel * Math.pow(0.88, dt));
       st.angle += st.angVel * dt;
 
       const wallPad = Math.min(0.16, 0.095 + (spec.scale - 0.9) * 0.048);
@@ -587,14 +597,14 @@
         const inward = Math.min(320, Math.max(205, Math.abs(st.vxPx) * 1.08));
         st.vxPx = inward;
         if (st.vy > -120 && st.vy < 180) st.vy -= 55;
-        st.angVel = Math.max(-10 * spec.spinMult, Math.min(10 * spec.spinMult, -st.angVel * 0.65 + 2.2 * spec.spinMult));
+        st.angVel = clampSpin(-st.angVel * 0.65 + 2.0 * spec.spinMult);
         this.spawnSparks(railL + 4, st.by - st.cameraY, '#38bdf8', 8);
       } else if (st.bx >= 1 - wallPad) {
         st.bx = 1 - wallPad - 0.004;
         const inward = Math.min(320, Math.max(205, Math.abs(st.vxPx) * 1.08));
         st.vxPx = -inward;
         if (st.vy > -120 && st.vy < 180) st.vy -= 55;
-        st.angVel = Math.max(-10 * spec.spinMult, Math.min(10 * spec.spinMult, -st.angVel * 0.65 - 2.2 * spec.spinMult));
+        st.angVel = clampSpin(-st.angVel * 0.65 - 2.0 * spec.spinMult);
         this.spawnSparks(railL + spanW - 4, st.by - st.cameraY, '#38bdf8', 8);
       }
 
@@ -608,43 +618,46 @@
       }
 
       if (st.vy > 0) {
-        const tipOffset = 32 * spec.scale;
+        const tipOffset = spec.reach * spec.scale;
+        const bladeHalfU = Math.max(0.035, (14 * spec.scale) / spanW);
         const tipDown = this.isTipDown(st.angle);
 
         for (const s of lvl.strings) {
           if (s.cut) continue;
           const sy = this.getStringYAtU(s, st.bx);
-          if (prevY + tipOffset <= sy + 10 && st.by + tipOffset >= sy - 2) {
+          if (prevY + tipOffset <= sy + 16 && st.by + tipOffset >= sy - 4) {
             const hitX = railL + st.bx * spanW;
 
-            const hitPlate = s.guards.find((g) => !g.broken && Math.abs(st.bx - g.u) <= g.halfW + 0.02);
+            const hitPlate = s.guards.find((g) => !g.broken && Math.abs(st.bx - g.u) <= (g.halfW + bladeHalfU));
             if (hitPlate) {
               if (tipDown || st.inSlicePass) {
+                const oldLv = st.sharpness;
                 if (st.sharpness > hitPlate.level) {
                   hitPlate.broken = true;
                   st.sharpness = Math.max(1, st.sharpness - 1);
+                  st.strikePowerLeft = Math.min(st.strikePowerLeft || st.sharpness, st.sharpness);
                   st.shake = 8;
-                  st.flash = 0.45;
+                  st.flash = 0.48;
                   st.flashColor = '#fbbf24';
                   this.audio.playDowngrade();
                   this.spawnSparks(hitX, sy - st.cameraY, '#fbbf24', 18);
-                  this.addPopup(`💥 硬破 盾${hitPlate.level}！降1阶 → Lv.${st.sharpness}`, '#fde047');
+                  this.addPopup(`💥 硬破 盾${hitPlate.level}！降级 Lv.${oldLv} → Lv.${st.sharpness}`, '#fde047');
+                  this.syncHud();
                 } else {
-                  const oldLv = st.sharpness;
                   const drop = Math.max(1, hitPlate.level - st.sharpness + 1);
                   st.sharpness = Math.max(1, st.sharpness - drop);
                   const actualDrop = oldLv - st.sharpness;
                   s.bend = 20; s.bendVel = 150; s.bendU = st.bx;
-                  st.by = sy - tipOffset - 4;
+                  st.by = sy - tipOffset - 6;
                   st.bounces++;
-                  st.shake = 8;
-                  st.flash = 0.5;
+                  st.shake = 8.5;
+                  st.flash = 0.55;
                   st.flashColor = '#ef4444';
                   this.audio.playDowngrade();
-                  this.spawnSparks(hitX, sy - st.cameraY, '#f87171', 16);
+                  this.spawnSparks(hitX, sy - st.cameraY, '#f87171', 18);
                   const msg = actualDrop > 0
-                    ? `💥 刀尖撞 盾${hitPlate.level}！重创降 ${actualDrop} 阶 → Lv.${st.sharpness}`
-                    : `💥 盾${hitPlate.level} 挡住！需 >Lv.${hitPlate.level} 破盾或绕开`;
+                    ? `💥 撞 盾${hitPlate.level}！降 ${actualDrop} 阶：Lv.${oldLv} → Lv.${st.sharpness}`
+                    : `💥 盾${hitPlate.level} 挡住！（需 >Lv.${hitPlate.level} 硬破或绕开）`;
                   this.addPopup(msg, '#fca5a5');
                   this.reboundAlongRope(s, 610);
                   this.syncHud();
@@ -653,7 +666,7 @@
                 }
               } else {
                 s.bend = 16; s.bendVel = 135; s.bendU = st.bx;
-                st.by = sy - tipOffset - 4;
+                st.by = sy - tipOffset - 6;
                 st.bounces++;
                 st.shake = 4;
                 this.audio.playBlocked(true);
@@ -675,7 +688,7 @@
 
               if (st.sharpness < s.reqSharpness) {
                 s.bend = 22; s.bendVel = 155; s.bendU = st.bx;
-                st.by = sy - tipOffset - 4;
+                st.by = sy - tipOffset - 6;
                 st.bounces++;
                 st.shake = 6;
                 this.audio.playBlocked(false);
@@ -712,7 +725,7 @@
               }
             } else {
               s.bend = 26; s.bendVel = 185; s.bendU = st.bx;
-              st.by = sy - tipOffset - 4;
+              st.by = sy - tipOffset - 6;
               st.bounces++;
               st.sharpness++;
               if (st.sharpness > st.maxSharpness) st.maxSharpness = st.sharpness;
@@ -722,7 +735,7 @@
               st.shake = 5;
               this.audio.playTemperBounce(st.sharpness);
               this.spawnSparks(hitX, sy - st.cameraY, nextSpec.edge, 15);
-              this.addPopup(`🔥 淬刃升阶！Lv.${st.sharpness} ${nextSpec.name}（1刀破${nextSpec.attackLayers}层）`, nextSpec.edge);
+              this.addPopup(`🔥 形态进化！Lv.${st.sharpness} ${nextSpec.name}（1刀破${nextSpec.attackLayers}层）`, nextSpec.edge);
               this.reboundAlongRope(s, 610);
               this.syncHud();
               this.checkEndCondition();
@@ -848,7 +861,228 @@
       const rem = Math.max(0, lvl.totalStrings - st.cutCount);
       this.overlay.querySelector('#blade-hud-lvl').textContent = `第 ${lvl.levelId} 关 · ${lvl.title}`;
       this.overlay.querySelector('#blade-hud-sub').textContent =
-        `余绳 ${rem}/${lvl.totalStrings} · Lv.${st.sharpness} 破${spec.attackLayers}层 · 弹跳 ${st.bounces}/${lvl.maxBounces}`;
+        `余绳 ${rem}/${lvl.totalStrings} · Lv.${st.sharpness} ${spec.name}(破${spec.attackLayers}层) · 弹跳 ${st.bounces}/${lvl.maxBounces}`;
+    }
+
+    drawWeaponShape(ctx, spec, animTime) {
+      ctx.shadowColor = spec.glow;
+      ctx.shadowBlur = 14 + spec.level * 2;
+
+      if (spec.shape === 'cleaver') {
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.moveTo(-11, -12);
+        ctx.lineTo(13, -12);
+        ctx.lineTo(15, 29);
+        ctx.lineTo(4, 34);
+        ctx.lineTo(-11, 28);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = spec.edge;
+        ctx.beginPath();
+        ctx.moveTo(10, -10);
+        ctx.lineTo(15, 29);
+        ctx.lineTo(4, 34);
+        ctx.lineTo(-9, 28);
+        ctx.lineTo(-8, 23);
+        ctx.lineTo(4, 28);
+        ctx.lineTo(10, 24);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#05060a';
+        ctx.beginPath();
+        ctx.arc(-5, 20, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(-7, -16, 14, 5);
+        ctx.fillStyle = spec.hilt;
+        ctx.fillRect(-4.5, -32, 9, 16);
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath();
+        ctx.arc(0, -24, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+
+      if (spec.shape === 'scythe') {
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = spec.hilt;
+        ctx.fillRect(-3.2, -36, 6.4, 58);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(-5, 14, 10, 6);
+
+        ctx.shadowColor = spec.glow;
+        ctx.shadowBlur = 18;
+        ctx.fillStyle = spec.blade;
+        ctx.beginPath();
+        ctx.moveTo(-4, 14);
+        ctx.quadraticCurveTo(26, 12, 24, 34);
+        ctx.quadraticCurveTo(10, 42, -16, 34);
+        ctx.quadraticCurveTo(8, 28, 12, 20);
+        ctx.lineTo(-4, 21);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = spec.edge;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(22, 33);
+        ctx.quadraticCurveTo(8, 39, -15, 34);
+        ctx.stroke();
+        return;
+      }
+
+      if (spec.shape === 'chainsaw') {
+        ctx.fillStyle = '#1e1b4b';
+        ctx.strokeStyle = spec.blade;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-8, -8);
+        ctx.lineTo(8, -8);
+        ctx.lineTo(9, 39);
+        ctx.quadraticCurveTo(0, 48, -9, 39);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = spec.blade;
+        ctx.fillRect(-3.5, -3, 7, 38);
+
+        ctx.fillStyle = spec.edge;
+        const phase = (animTime * 22) % 8;
+        for (let y = -4; y <= 38; y += 8) {
+          const ly = y + phase;
+          if (ly <= 40) {
+            ctx.beginPath();
+            ctx.moveTo(-9, ly); ctx.lineTo(-14, ly + 2.5); ctx.lineTo(-9, ly + 5);
+            ctx.fill();
+          }
+          const ry = y + (8 - phase);
+          if (ry <= 40) {
+            ctx.beginPath();
+            ctx.moveTo(9, ry); ctx.lineTo(14, ry + 2.5); ctx.lineTo(9, ry + 5);
+            ctx.fill();
+          }
+        }
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = spec.hilt;
+        ctx.fillRect(-12, -24, 24, 16);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-12, -24, 24, 16);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(-6, -34, 12, 10);
+        return;
+      }
+
+      if (spec.shape === 'dragonslayer') {
+        ctx.fillStyle = spec.blade;
+        ctx.beginPath();
+        ctx.moveTo(0, 48);
+        ctx.lineTo(12, 24);
+        ctx.lineTo(9, 18);
+        ctx.lineTo(13, 6);
+        ctx.lineTo(9, -14);
+        ctx.lineTo(-9, -14);
+        ctx.lineTo(-13, 6);
+        ctx.lineTo(-9, 18);
+        ctx.lineTo(-12, 24);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = spec.edge;
+        ctx.beginPath();
+        ctx.moveTo(0, 44);
+        ctx.lineTo(3.5, 6);
+        ctx.lineTo(2.5, -13);
+        ctx.lineTo(-2.5, -13);
+        ctx.lineTo(-3.5, 6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(-20, -14);
+        ctx.lineTo(20, -14);
+        ctx.lineTo(15, -21);
+        ctx.lineTo(-15, -21);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = spec.hilt;
+        ctx.fillRect(-4.5, -35, 9, 14);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(0, -36, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+
+      if (spec.shape === 'greatsword') {
+        ctx.fillStyle = spec.blade;
+        ctx.beginPath();
+        ctx.moveTo(0, 40);
+        ctx.lineTo(10.5, 10);
+        ctx.lineTo(8.5, -14);
+        ctx.lineTo(-8.5, -14);
+        ctx.lineTo(-10.5, 10);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = spec.edge;
+        ctx.beginPath();
+        ctx.moveTo(0, 35);
+        ctx.lineTo(3.5, 6);
+        ctx.lineTo(2.4, -13);
+        ctx.lineTo(-2.4, -13);
+        ctx.lineTo(-3.5, 6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(-16, -18, 32, 5.5);
+        ctx.fillStyle = spec.hilt;
+        ctx.fillRect(-4.5, -32, 9, 14);
+        ctx.beginPath();
+        ctx.arc(0, -33, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        return;
+      }
+
+      ctx.fillStyle = spec.blade;
+      ctx.beginPath();
+      ctx.moveTo(0, 34);
+      ctx.lineTo(9.5, 6);
+      ctx.lineTo(7.5, -14);
+      ctx.lineTo(-7.5, -14);
+      ctx.lineTo(-9.5, 6);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = spec.edge;
+      ctx.beginPath();
+      ctx.moveTo(0, 30);
+      ctx.lineTo(3, 4);
+      ctx.lineTo(2, -13);
+      ctx.lineTo(-2, -13);
+      ctx.lineTo(-3, 4);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(-12, -18, 24, 5);
+      ctx.fillStyle = spec.hilt;
+      ctx.fillRect(-4, -30, 8, 12);
+      ctx.beginPath();
+      ctx.arc(0, -31, 5, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     render() {
@@ -889,7 +1123,7 @@
       const tipReady = this.isTipDown(st.angle);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 26px system-ui, sans-serif';
+      ctx.font = '900 25px system-ui, sans-serif';
       ctx.fillStyle = spec.blade;
       ctx.shadowColor = spec.glow;
       ctx.shadowBlur = 14;
@@ -898,7 +1132,7 @@
 
       ctx.font = '700 11.5px system-ui, sans-serif';
       ctx.fillStyle = tipReady ? '#4ade80' : '#fbbf24';
-      ctx.fillText(tipReady ? '▼ 刀尖朝下（破层 / 撞高级盾重创降级）' : '▲ 刀背朝下（弹绳升阶 / 碰盾安全弹开）', this.W * 0.5, 64);
+      ctx.fillText(tipReady ? '▼ 刃口朝下（破层 / 撞盾降级）' : '▲ 刀背朝下（弹绳进化 / 碰盾安全弹开）', this.W * 0.5, 64);
 
       for (const s of lvl.strings) {
         const yL = (s.yBase - s.tiltOffset) - st.cameraY;
@@ -1009,40 +1243,7 @@
         ctx.translate(bx, by);
         ctx.rotate(st.angle);
         ctx.scale(spec.scale, spec.scale);
-
-        ctx.shadowColor = spec.glow;
-        ctx.shadowBlur = 14 + spec.level * 2;
-
-        ctx.fillStyle = spec.blade;
-        ctx.beginPath();
-        ctx.moveTo(0, 35);
-        ctx.lineTo(10, 6);
-        ctx.lineTo(8, -14);
-        ctx.lineTo(-8, -14);
-        ctx.lineTo(-10, 6);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = spec.edge;
-        ctx.beginPath();
-        ctx.moveTo(0, 31);
-        ctx.lineTo(3.2, 4);
-        ctx.lineTo(2.2, -13);
-        ctx.lineTo(-2.2, -13);
-        ctx.lineTo(-3.2, 4);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.shadowBlur = 0;
-        const guardW = spec.level >= 3 ? 30 : 25;
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(-guardW * 0.5, -18, guardW, 5.2);
-        ctx.fillStyle = spec.hilt;
-        ctx.fillRect(-4.5, -31, 9, 13);
-        ctx.beginPath();
-        ctx.arc(0, -32, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-
+        this.drawWeaponShape(ctx, spec, st.animTime);
         ctx.restore();
       }
 
@@ -1080,7 +1281,7 @@
         ctx.font = '700 11.5px system-ui, sans-serif';
         ctx.fillStyle = '#cbd5e1';
         ctx.textAlign = 'center';
-        ctx.fillText('Lv.N=一次破N层 · 刀身越大越灵动 · 弹性墙轨弹回中路', this.W * 0.5, this.H - 18);
+        ctx.fillText('短匕→菜刀→炎剑→死神镰→电锯刃 · 控旋防撞盾降级', this.W * 0.5, this.H - 18);
         ctx.restore();
       }
 
@@ -1098,7 +1299,7 @@
       name: '飞刀斩弦',
       icon: '🗡️',
       tag: '点击博弈',
-      desc: 'Lv.N破N层，大刀灵动快旋、弹性墙轨与高阶护盾博弈',
+      desc: '短匕/菜刀/炎剑/死神镰/电锯刃形态进化，高阶护盾博弈',
       launch: (levelIndex) => slicer.open(levelIndex)
     });
   }
