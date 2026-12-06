@@ -2,7 +2,7 @@
  * - Smart Tap-to-Align: Tapping pulls the blade edge toward the ropes (angle -> 0) regardless of CW/CCW spin, while driving downward!
  * - 20 100% Unique Weapon Silhouettes (Lv.1..Lv.20): ONLY Lv.1 is a Dagger; zero axes/hammers; every weapon has a glowing outer cutting-edge rim
  * - 1:1 Level-to-Layers (Lv.N = N layers per strike) + Calm Spin Cap (MAX_SPIN_VEL = 4.2 rad/s)
- * - Aerial Power-Up Items: 🔨 铁砧+2, ⚡ 剑气猛冲, 💥 破盾波, ⏱️ 稳刃+2跳
+ * - 5 Bundled Gameplay Upgrades: Neon Overdrive, Positive Shield-Shatter, Magnetic + Embedded Items, 3 Functional Strings (Charge/Lava/Vortex), 3-Star Bounce Bar
  */
 (function () {
   const MAX_LEVEL = 20;
@@ -85,7 +85,7 @@
       id: 0,
       name: '夜之城·霓虹刃',
       badge: '1',
-      intervalMs: 129, // ~116 BPM 16th-note Dark Synthwave / Outrun (F# Phrygian)
+      intervalMs: 129,
       waveMain: 'sawtooth',
       waveSub: 'square',
       subMult: 0.5,
@@ -119,7 +119,7 @@
       id: 1,
       name: '义体过载·2077',
       badge: '2',
-      intervalMs: 119, // ~126 BPM Industrial Midtempo Bass (D Phrygian)
+      intervalMs: 119,
       waveMain: 'sawtooth',
       waveSub: 'sawtooth',
       subMult: 0.5,
@@ -153,7 +153,7 @@
       id: 2,
       name: '零号协议·骇客',
       badge: '3',
-      intervalMs: 114, // ~132 BPM Dark Electro / Hacker Synth (E Minor)
+      intervalMs: 114,
       waveMain: 'square',
       waveSub: 'sawtooth',
       subMult: 2,
@@ -187,7 +187,7 @@
       id: 3,
       name: '赛博武士·终焉',
       badge: '4',
-      intervalMs: 108, // ~138 BPM High-Octane Darksynth Boss (C Minor)
+      intervalMs: 108,
       waveMain: 'sawtooth',
       waveSub: 'square',
       subMult: 2,
@@ -416,7 +416,6 @@
         ctx.fill();
         ctx.clip();
 
-        // Neon tilted strings at bottom of thumb
         for (let i = 0; i < 3; i++) {
           const sy = y + h - 6 - i * 5.5;
           const tilt = (id % 2 === 0 ? 1 : -1) * 3.5;
@@ -428,7 +427,6 @@
           ctx.stroke();
         }
 
-        // Mini signature weapon silhouette
         ctx.save();
         ctx.translate(x + w * 0.5, y + h * 0.42);
         ctx.rotate(-0.32);
@@ -437,7 +435,6 @@
         slicer.drawWeaponShape(ctx, tierSpec, 0.4);
         ctx.restore();
 
-        // Tier pill in top-left
         ctx.fillStyle = locked ? 'rgba(71,85,105,0.75)' : 'rgba(15,23,42,0.82)';
         ctx.fillRect(x + 2, y + 2, 26, 12);
         ctx.fillStyle = locked ? '#94a3b8' : tierSpec.rim;
@@ -519,13 +516,48 @@
         });
       }
 
+      // Assign functional string types progressively across levels
+      let specialType = 'normal';
+      let hp = 1;
+      let strColor = BAND_PALETTE[colorIdx];
+      if (i >= 2 && i < totalStrings - 1 && guards.length === 0) {
+        const roll = rng();
+        if (levelId >= 2 && roll < 0.085) {
+          specialType = 'charge';
+          strColor = '#22d3ee';
+        } else if (levelId >= 4 && roll >= 0.085 && roll < 0.165) {
+          specialType = 'lava';
+          hp = 2;
+          strColor = '#ff4d4d';
+        } else if (levelId >= 6 && roll >= 0.165 && roll < 0.225) {
+          specialType = 'vortex';
+          strColor = '#c084fc';
+        }
+      }
+
+      // Guaranteed rope-embedded pickup on ~11% of non-shield normal/charge strings
+      let embeddedItem = null;
+      if (i >= 3 && i < totalStrings - 2 && guards.length === 0 && specialType !== 'lava' && rng() < 0.115) {
+        const itemPool = [AIR_ITEM_TYPES[0], AIR_ITEM_TYPES[1], AIR_ITEM_TYPES[2], AIR_ITEM_TYPES[3]];
+        const chosen = itemPool[Math.floor(rng() * itemPool.length)];
+        embeddedItem = {
+          ...chosen,
+          u: 0.24 + rng() * 0.52,
+          collected: false
+        };
+      }
+
       strings.push({
         idx: i,
-        yBase: 285 + i * 23,
+        yBase: 292 + i * 23,
         tiltOffset: currentTilt,
-        color: BAND_PALETTE[colorIdx],
+        color: strColor,
+        specialType,
+        hp,
+        maxHp: hp,
+        embeddedItem,
         reqSharpness,
-        thickness: Math.min(9.5, 2.4 + (reqSharpness - 1) * 0.42),
+        thickness: Math.min(9.5, (specialType === 'lava' ? 3.8 : 2.4) + (reqSharpness - 1) * 0.42),
         isBandStart,
         guards,
         cut: false,
@@ -580,7 +612,7 @@
           <button class="blade-hud-btn" id="blade-btn-back" type="button">← 地图</button>
           <div class="blade-hud-center">
             <div class="blade-hud-lvl" id="blade-hud-lvl">第 1 关 · 飞刀斩弦</div>
-            <div class="blade-hud-sub" id="blade-hud-sub">余绳 0 · Lv.1 · 弹跳 0/12</div>
+            <div class="blade-hud-sub" id="blade-hud-sub">余绳 0 · Lv.1 · 过载 0%</div>
           </div>
           <div class="blade-hud-right">
             <button class="blade-hud-btn bgm-btn" id="blade-btn-bgm" type="button">♪1</button>
@@ -602,7 +634,6 @@
       this.canvas = el.querySelector('#blade-canvas');
       this.ctx = this.canvas.getContext('2d');
 
-      // Isolate Blade overlay & HUD events from underlying Map/Sand canvas and Blade gameplay canvas
       ['touchstart', 'mousedown', 'wheel'].forEach((ev) => {
         el.addEventListener(ev, (e) => e.stopPropagation());
       });
@@ -667,13 +698,10 @@
       this.audio.ensure();
       this.audio.playTap();
 
-      // 1. Downward driving force
       st.vy = Math.max(st.vy + 390, 420);
 
-      // 2. Smart Edge-Down Alignment Torque:
-      // Regardless of whether blade is spinning CW or CCW, tapping pulls the cutting edge toward 0 (straight down at ropes)!
-      const norm = Math.atan2(Math.sin(st.angle), Math.cos(st.angle)); // [-PI, PI], 0 = edge straight down
-      st.angle = norm * 0.68; // crisp partial alignment toward downward edge
+      const norm = Math.atan2(Math.sin(st.angle), Math.cos(st.angle));
+      st.angle = norm * 0.68;
       const alignTorque = -Math.sign(norm || 0) * Math.min(3.2, Math.abs(norm) * 2.1);
       st.angVel = clampSpin(st.angVel * 0.35 + alignTorque);
 
@@ -760,7 +788,7 @@
 
       this.state = {
         bx: 0.5,
-        by: 125,
+        by: 135,
         vxPx: 0,
         vy: -70,
         angle: -0.9,
@@ -770,6 +798,10 @@
         strikePowerLeft: 0,
         inSlicePass: false,
         auraDashActive: false,
+        overdrive: 0,
+        overdriveTimer: 0,
+        shieldSlowTimer: 0,
+        bladeTrail: [],
         combo: 0,
         maxCombo: 0,
         bounces: 0,
@@ -800,7 +832,7 @@
       const lvl = this.levelDef;
       if (!st || !lvl || st.airItems.length >= 2) return;
       const firstUncut = lvl.strings.find((s) => !s.cut);
-      const refY = firstUncut ? firstUncut.yBase : 285;
+      const refY = firstUncut ? firstUncut.yBase : 292;
       const pool = [AIR_ITEM_TYPES[0], AIR_ITEM_TYPES[0], AIR_ITEM_TYPES[1], AIR_ITEM_TYPES[1], AIR_ITEM_TYPES[2], AIR_ITEM_TYPES[3]];
       const meta = pool[Math.floor(Math.random() * pool.length)];
       st.airItems.push({
@@ -906,7 +938,26 @@
     }
 
     addPopup(text, color) {
-      this.state.popups.push({ text, color, y: 126, life: 1 });
+      this.state.popups.push({ text, color, y: 132, life: 1 });
+    }
+
+    addOverdrive(delta) {
+      const st = this.state;
+      if (!st || st.ended) return;
+      if (st.overdriveTimer > 0) return;
+      st.overdrive = Math.max(0, Math.min(100, st.overdrive + delta));
+      if (st.overdrive >= 100) {
+        st.overdrive = 0;
+        st.overdriveTimer = 2.5;
+        st.angle = 0;
+        st.angVel = 0;
+        st.vy = Math.max(st.vy, 580);
+        st.flash = 0.72;
+        st.flashColor = '#ec4899';
+        st.shake = 7.5;
+        this.audio.playItemPickup();
+        this.addPopup('⚡ 霓虹过载 2.5s！无视绳阶 · 破盾狂斩！', '#f472b6');
+      }
     }
 
     reboundAlongRope(s, speedBoost) {
@@ -969,9 +1020,10 @@
           } else {
             s.bend = 0; s.bendVel = 0;
           }
+          const speedMult = st.shieldSlowTimer > 0 ? 0.55 : 1.0;
           for (const g of s.guards) {
             if (g.broken) continue;
-            g.u += g.dir * g.speed * dt;
+            g.u += g.dir * g.speed * speedMult * dt;
             if (g.u < 0.08 + g.halfW) { g.u = 0.08 + g.halfW; g.dir = 1; }
             if (g.u > 0.92 - g.halfW) { g.u = 0.92 - g.halfW; g.dir = -1; }
           }
@@ -985,12 +1037,31 @@
       const spec = getSharpnessSpec(st.sharpness);
 
       const firstUncut = lvl.strings.find((s) => !s.cut);
-      const topRopeY = firstUncut ? firstUncut.yBase : 285;
+      const topRopeY = firstUncut ? firstUncut.yBase : 292;
       st.itemSpawnTimer -= dt;
       if (st.itemSpawnTimer <= 0 && st.airItems.length < 2) {
         this.spawnAirItem();
         st.itemSpawnTimer = 3.8 + Math.random() * 1.4;
       }
+
+      if (st.shieldSlowTimer > 0) st.shieldSlowTimer = Math.max(0, st.shieldSlowTimer - dt);
+      if (st.overdriveTimer > 0) {
+        st.overdriveTimer = Math.max(0, st.overdriveTimer - dt);
+        st.bladeTrail.push({
+          x: railL + st.bx * spanW,
+          y: st.by,
+          angle: st.angle,
+          scale: spec.scale,
+          color: (Math.floor(st.animTime * 20) % 2 === 0) ? '#38bdf8' : '#ec4899',
+          life: 1
+        });
+        if (st.bladeTrail.length > 10) st.bladeTrail.shift();
+      }
+      for (let i = st.bladeTrail.length - 1; i >= 0; i--) {
+        st.bladeTrail[i].life -= dt * 5.2;
+        if (st.bladeTrail[i].life <= 0) st.bladeTrail.splice(i, 1);
+      }
+
       const bladeXpx = railL + st.bx * spanW;
       for (let i = st.airItems.length - 1; i >= 0; i--) {
         const it = st.airItems[i];
@@ -998,10 +1069,23 @@
         if (it.u < 0.16) { it.u = 0.16; it.dir = 1; }
         if (it.u > 0.84) { it.u = 0.84; it.dir = -1; }
         it.baseY += ((topRopeY + it.yOffset) - it.baseY) * Math.min(1, dt * 3.0);
-        const iyWorld = it.baseY + Math.sin(st.animTime * 3.0 + it.phase) * 8;
-        const ixWorld = railL + it.u * spanW;
-        const dist = Math.hypot(bladeXpx - ixWorld, st.by - iyWorld);
-        if (dist <= it.r + 22 * spec.scale) {
+        let iyWorld = it.baseY + Math.sin(st.animTime * 3.0 + it.phase) * 8;
+        let ixWorld = railL + it.u * spanW;
+        let dist = Math.hypot(bladeXpx - ixWorld, st.by - iyWorld);
+
+        // Magnetic homing assist within 140px so tap-only players can reliably catch floating items
+        it.magnetizing = false;
+        if (dist < 140) {
+          it.magnetizing = true;
+          const pull = Math.min(1, dt * (5.2 + (140 - dist) * 0.05));
+          it.u += (st.bx - it.u) * pull;
+          it.baseY += (st.by - it.baseY) * pull;
+          ixWorld = railL + it.u * spanW;
+          iyWorld = it.baseY;
+          dist = Math.hypot(bladeXpx - ixWorld, st.by - iyWorld);
+        }
+
+        if (dist <= it.r + 24 * spec.scale) {
           this.collectAirItem(it);
           st.airItems.splice(i, 1);
         }
@@ -1009,9 +1093,10 @@
 
       st.vy += spec.gravity * dt;
       st.vxPx *= Math.pow(0.90, dt);
-      if (st.auraDashActive) {
+      if (st.auraDashActive || st.overdriveTimer > 0) {
         st.angle = 0;
         st.angVel = 0;
+        if (st.overdriveTimer > 0) st.vy = Math.max(st.vy, 540);
       } else {
         st.angVel = clampSpin(st.angVel * Math.pow(0.86, dt));
         st.angle += st.angVel * dt;
@@ -1047,7 +1132,8 @@
         const curSpec = getSharpnessSpec(st.sharpness);
         const tipOffset = curSpec.reach * curSpec.scale;
         const bladeHalfU = Math.max(0.035, (14 * curSpec.scale) / spanW);
-        const tipDown = st.auraDashActive || this.isTipDown(st.angle);
+        const inOverdrive = st.overdriveTimer > 0;
+        const tipDown = inOverdrive || st.auraDashActive || this.isTipDown(st.angle);
 
         for (const s of lvl.strings) {
           if (s.cut) continue;
@@ -1059,21 +1145,24 @@
             if (hitPlate) {
               if (tipDown || st.inSlicePass) {
                 const oldLv = st.sharpness;
-                if (st.sharpness > hitPlate.level) {
+                if (inOverdrive || st.sharpness > hitPlate.level) {
                   hitPlate.broken = true;
-                  st.sharpness = Math.max(1, st.sharpness - 1);
-                  st.strikePowerLeft = Math.min(st.strikePowerLeft || st.sharpness, st.sharpness);
+                  st.bonusBounces += 1;
+                  st.combo += 1;
+                  if (st.combo > st.maxCombo) st.maxCombo = st.combo;
                   st.shake = 8;
-                  st.flash = 0.48;
-                  st.flashColor = '#fbbf24';
-                  this.audio.playDowngrade();
-                  this.spawnSparks(hitX, sy - st.cameraY, '#fbbf24', 18);
-                  this.addPopup(`💥 硬破 盾${hitPlate.level}！降级 Lv.${oldLv} → Lv.${st.sharpness}`, '#fde047');
+                  st.flash = 0.5;
+                  st.flashColor = '#4ade80';
+                  this.audio.playItemPickup();
+                  this.spawnSparks(hitX, sy - st.cameraY, '#fde047', 22);
+                  this.addOverdrive(20);
+                  this.addPopup(`💥 完美破盾 盾${hitPlate.level}！+1弹跳 +20%过载`, '#4ade80');
                   this.syncHud();
                 } else {
                   const drop = Math.max(1, hitPlate.level - st.sharpness + 1);
                   st.sharpness = Math.max(1, st.sharpness - drop);
                   const actualDrop = oldLv - st.sharpness;
+                  st.overdrive = Math.max(0, st.overdrive - 25);
                   s.bend = 20; s.bendVel = 150; s.bendU = st.bx;
                   st.by = sy - tipOffset - 6;
                   st.bounces++;
@@ -1084,7 +1173,7 @@
                   this.spawnSparks(hitX, sy - st.cameraY, '#f87171', 18);
                   const msg = actualDrop > 0
                     ? `💥 撞 盾${hitPlate.level}！降 ${actualDrop} 阶：Lv.${oldLv} → Lv.${st.sharpness}`
-                    : `💥 盾${hitPlate.level} 挡住！（需 >Lv.${hitPlate.level} 硬破或绕开）`;
+                    : `💥 盾${hitPlate.level} 挡住！（升至 Lv.${hitPlate.level + 1} 可完美破盾）`;
                   this.addPopup(msg, '#fca5a5');
                   this.reboundAlongRope(s, 610);
                   this.syncHud();
@@ -1113,15 +1202,31 @@
                 st.strikePowerLeft = sliceSpec.attackLayers;
               }
 
-              if (st.sharpness < s.reqSharpness) {
+              if (!inOverdrive && st.sharpness < s.reqSharpness) {
+                st.overdrive = Math.max(0, st.overdrive - 15);
                 s.bend = 22; s.bendVel = 155; s.bendU = st.bx;
                 st.by = sy - tipOffset - 6;
                 st.bounces++;
                 st.shake = 6;
                 this.audio.playBlocked(false);
                 this.spawnSparks(hitX, sy - st.cameraY, '#fde047', 12);
-                this.addPopup(`绳强度 Lv.${s.reqSharpness}！弹绳或捡铁砧升级`, '#fda4af');
+                this.addPopup(`绳强度 Lv.${s.reqSharpness}！刀背弹绳或捡铁砧升级`, '#fda4af');
                 this.reboundAlongRope(s, 590);
+                this.syncHud();
+                this.checkEndCondition();
+                break;
+              }
+
+              if (s.specialType === 'lava' && s.hp > 1 && !inOverdrive && st.sharpness < s.reqSharpness + 2) {
+                s.hp = 1;
+                s.bend = 24; s.bendVel = 170; s.bendU = st.bx;
+                st.by = sy - tipOffset - 6;
+                st.bounces++;
+                st.shake = 6.5;
+                this.audio.playBlocked(false);
+                this.spawnSparks(hitX, sy - st.cameraY, '#ff4d4d', 16);
+                this.addPopup('🔥 熔岩双韧绳裂开！再斩一次（高2阶可一刀断）', '#fca5a5');
+                this.reboundAlongRope(s, 595);
                 this.syncHud();
                 this.checkEndCondition();
                 break;
@@ -1132,10 +1237,36 @@
               st.cutCount++;
               st.combo++;
               if (st.combo > st.maxCombo) st.maxCombo = st.combo;
-              st.strikePowerLeft--;
+              if (!inOverdrive) st.strikePowerLeft--;
               st.shake = Math.min(7, st.shake + 2);
-              this.spawnSparks(hitX, sy - st.cameraY, s.color, 9);
+              this.spawnSparks(hitX, sy - st.cameraY, s.color, 10);
               this.audio.playSnap(st.combo);
+
+              if (s.specialType === 'charge') {
+                st.bonusBounces += 1;
+                this.addOverdrive(22);
+                this.addPopup('⚡ 斩断充能绳！+1弹跳 +22%过载', '#22d3ee');
+              } else if (s.specialType === 'lava') {
+                this.addOverdrive(18);
+                if (s.maxHp > 1 && (inOverdrive || st.sharpness >= s.reqSharpness + 2)) {
+                  this.addPopup('🔥 碾压斩断熔岩双韧绳！', '#fb923c');
+                }
+              } else if (s.specialType === 'vortex') {
+                st.shieldSlowTimer = 4.0;
+                for (const it of st.airItems) {
+                  it.u = st.bx;
+                }
+                this.addOverdrive(18);
+                this.addPopup('🧲 磁力绳触发！道具聚拢 · 护盾减速 4s', '#e879f9');
+              } else {
+                this.addOverdrive(14);
+              }
+
+              if (s.embeddedItem && !s.embeddedItem.collected) {
+                s.embeddedItem.baseY = sy;
+                this.collectAirItem(s.embeddedItem);
+              }
+
               this.syncHud();
 
               if (st.cutCount >= lvl.totalStrings) {
@@ -1143,7 +1274,7 @@
                 break;
               }
 
-              if (st.strikePowerLeft <= 0) {
+              if (!inOverdrive && st.strikePowerLeft <= 0) {
                 st.bounces++;
                 this.reboundAlongRope(s, 580);
                 this.syncHud();
@@ -1154,13 +1285,15 @@
               s.bend = 26; s.bendVel = 185; s.bendU = st.bx;
               st.by = sy - tipOffset - 6;
               st.bounces++;
+              const gainLv = s.specialType === 'charge' ? 2 : 1;
               if (st.sharpness < MAX_LEVEL) {
-                st.sharpness++;
+                st.sharpness = Math.min(MAX_LEVEL, st.sharpness + gainLv);
                 if (st.sharpness > st.maxSharpness) st.maxSharpness = st.sharpness;
                 const nextSpec = getSharpnessSpec(st.sharpness);
                 st.flash = 0.55;
-                st.flashColor = nextSpec.blade;
-                this.addPopup(`🔥 进化！Lv.${st.sharpness} ${nextSpec.name}（破${nextSpec.attackLayers}层）`, nextSpec.edge);
+                st.flashColor = s.specialType === 'charge' ? '#22d3ee' : nextSpec.blade;
+                const tag = gainLv > 1 ? '⚡ 充能双倍进化！' : '🔥 进化！';
+                this.addPopup(`${tag}Lv.${st.sharpness} ${nextSpec.name}（破${nextSpec.attackLayers}层）`, nextSpec.edge);
               } else {
                 this.addPopup(`✨ 已达满阶 Lv.20 创世神兵！`, '#facc15');
               }
@@ -1303,12 +1436,12 @@
       const st = this.state;
       const spec = getSharpnessSpec(st.sharpness);
       const rem = Math.max(0, lvl.totalStrings - st.cutCount);
+      const odTxt = st.overdriveTimer > 0 ? `⚡过载 ${st.overdriveTimer.toFixed(1)}s` : `过载 ${Math.floor(st.overdrive)}%`;
       this.overlay.querySelector('#blade-hud-lvl').textContent = `第 ${lvl.levelId} 关 · ${lvl.title}`;
       this.overlay.querySelector('#blade-hud-sub').textContent =
-        `余绳 ${rem}/${lvl.totalStrings} · Lv.${st.sharpness} ${spec.name}(破${spec.attackLayers}层) · 弹跳 ${st.bounces}/${lvl.maxBounces + st.bonusBounces}`;
+        `余绳 ${rem}/${lvl.totalStrings} · Lv.${st.sharpness} ${spec.name} · ${odTxt}`;
     }
 
-    // Helper: strokes a crisp glowing outer rim around any cutting-edge path
     strokeEdgeRim(ctx, spec, pathFn) {
       ctx.save();
       ctx.shadowColor = spec.rim;
@@ -1336,7 +1469,6 @@
 
       switch (spec.shape) {
         case 'dagger': {
-          // Lv.1 ONLY Dagger
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(0, 32); ctx.lineTo(9, 6); ctx.lineTo(7, -14); ctx.lineTo(-7, -14); ctx.lineTo(-9, 6);
@@ -1348,7 +1480,6 @@
           break;
         }
         case 'cleaver': {
-          // Lv.2 断骨菜刀 (Single-edge cleaver)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-11, -12); ctx.lineTo(13, -12); ctx.lineTo(15, 29); ctx.lineTo(4, 34); ctx.lineTo(-11, 28);
@@ -1361,7 +1492,6 @@
           break;
         }
         case 'scimitar': {
-          // Lv.3 月牙弯刀
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-5, -14); ctx.quadraticCurveTo(18, 10, 4, 38); ctx.quadraticCurveTo(-8, 22, -9, -14);
@@ -1373,7 +1503,6 @@
           break;
         }
         case 'shears': {
-          // Lv.4 剪铁巨剪 (Twin giant scissor blades pointing down in V-snip!)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-14, 4); ctx.lineTo(-5, 36); ctx.lineTo(0, 12); ctx.lineTo(5, 36); ctx.lineTo(14, 4);
@@ -1390,7 +1519,6 @@
           break;
         }
         case 'buzzsaw': {
-          // Lv.5 疾风圆锯 (Spinning circular saw disc at +Y with glowing lower teeth!)
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-5, -34, 10, 42);
           ctx.save();
@@ -1412,7 +1540,6 @@
           break;
         }
         case 'guandao': {
-          // Lv.6 青龙偃月
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-3, -38, 6, 54);
           ctx.fillStyle = '#ef4444'; ctx.fillRect(-6, 9, 12, 4);
@@ -1424,7 +1551,6 @@
           break;
         }
         case 'scythe': {
-          // Lv.7 星陨死神镰
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-3.2, -36, 6.4, 56);
           ctx.fillStyle = '#fbbf24'; ctx.fillRect(-5, 13, 10, 6);
@@ -1436,7 +1562,6 @@
           break;
         }
         case 'shuriken': {
-          // Lv.8 疾风十字镖
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(0, 34); ctx.lineTo(8, 8); ctx.lineTo(24, 2); ctx.lineTo(8, -6);
@@ -1447,7 +1572,6 @@
           break;
         }
         case 'trident': {
-          // Lv.9 雷霆三叉戟
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-3.2, -36, 6.4, 50);
           ctx.fillStyle = spec.blade; ctx.fillRect(-15, 12, 30, 5);
@@ -1463,7 +1587,6 @@
           break;
         }
         case 'sawblade': {
-          // Lv.10 虎齿锯刀 (Jagged serrated machete)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-9, -12); ctx.lineTo(9, -12); ctx.lineTo(12, 34); ctx.lineTo(0, 42); ctx.lineTo(-9, 34);
@@ -1477,7 +1600,6 @@
           break;
         }
         case 'chainsaw': {
-          // Lv.11 紫极电锯刃 (Animated running chain teeth)
           ctx.fillStyle = '#1e1b4b';
           ctx.beginPath();
           ctx.moveTo(-9, -8); ctx.lineTo(9, -8); ctx.lineTo(10, 39); ctx.quadraticCurveTo(0, 48, -10, 39);
@@ -1499,7 +1621,6 @@
           break;
         }
         case 'icicle': {
-          // Lv.12 寒冰晶锥枪 (Faceted crystal icicle)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(0, 46); ctx.lineTo(10, 14); ctx.lineTo(6, 8); ctx.lineTo(12, -6); ctx.lineTo(-12, -6); ctx.lineTo(-6, 8); ctx.lineTo(-10, 14);
@@ -1510,7 +1631,6 @@
           break;
         }
         case 'twinblade': {
-          // Lv.13 烈阳双刃叉 (Parallel twin energy fork-blade)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-12, -8); ctx.lineTo(-6, 44); ctx.lineTo(-3, 8); ctx.lineTo(3, 8); ctx.lineTo(6, 44); ctx.lineTo(12, -8);
@@ -1525,7 +1645,6 @@
           break;
         }
         case 'warfan': {
-          // Lv.14 绯红钢刃扇 (Open razor steel battle-fan at +Y!)
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-4, -30, 8, 24);
           ctx.fillStyle = spec.blade;
@@ -1537,7 +1656,6 @@
           break;
         }
         case 'odachi': {
-          // Lv.15 赤龙斩马刀 (Extra-long slender curved katana)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-4, -14); ctx.lineTo(4, -14); ctx.quadraticCurveTo(9, 18, 2, 50); ctx.quadraticCurveTo(-5, 22, -4, -14);
@@ -1549,7 +1667,6 @@
           break;
         }
         case 'lightsaber': {
-          // Lv.16 星河光束剑 (Twin crossguard plasma beam)
           ctx.fillStyle = spec.blade;
           ctx.fillRect(-5, -10, 10, 54);
           ctx.beginPath(); ctx.arc(0, 44, 5, 0, Math.PI * 2); ctx.fill();
@@ -1560,7 +1677,6 @@
           break;
         }
         case 'drill': {
-          // Lv.17 裂空螺旋钻 (Spinning conical helical energy drill!)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-14, -8); ctx.lineTo(14, -8); ctx.lineTo(0, 47);
@@ -1579,7 +1695,6 @@
           break;
         }
         case 'whipblade': {
-          // Lv.18 天罚雷电刃 (Zigzag crackling lightning-bolt blade)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(-6, -12); ctx.lineTo(8, -12); ctx.lineTo(-3, 8); ctx.lineTo(11, 16); ctx.lineTo(-4, 34); ctx.lineTo(5, 49);
@@ -1594,7 +1709,6 @@
           break;
         }
         case 'chakram': {
-          // Lv.19 虚空弦月轮 (Twin-crescent cosmic moon ring)
           ctx.shadowBlur = 0;
           ctx.fillStyle = spec.hilt; ctx.fillRect(-4, -32, 8, 22);
           ctx.fillStyle = spec.blade;
@@ -1610,7 +1724,6 @@
         }
         case 'genesis':
         default: {
-          // Lv.20 创世神兵·终焉 (Winged Celestial Greatsword)
           ctx.fillStyle = spec.blade;
           ctx.beginPath();
           ctx.moveTo(0, 52); ctx.lineTo(13, 24); ctx.lineTo(9, 18); ctx.lineTo(14, 4); ctx.lineTo(9, -14);
@@ -1667,24 +1780,95 @@
       ctx.stroke();
 
       const spec = getSharpnessSpec(st.sharpness);
-      const tipReady = st.auraDashActive || this.isTipDown(st.angle);
+      const inOverdrive = st.overdriveTimer > 0;
+      const tipReady = inOverdrive || st.auraDashActive || this.isTipDown(st.angle);
+
+      // A. Top 3-Star Bounce Bar (Green -> Amber -> Red) + Next-Threshold Warning
+      const maxB = Math.max(1, lvl.maxBounces + st.bonusBounces);
+      const barX = railL + 6;
+      const barW = spanW - 12;
+      const barY = 8;
+      const barH = 10;
+      const ratio = Math.min(1, st.bounces / maxB);
+      const star3X = Math.min(1, lvl.parBounces / maxB);
+      const star2X = Math.min(1, Math.ceil(lvl.parBounces * 1.65) / maxB);
+
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+      ctx.fillRect(barX, barY, barW, barH);
+      const barCol = st.bounces <= lvl.parBounces ? '#4ade80' : (st.bounces <= Math.ceil(lvl.parBounces * 1.65) ? '#fbbf24' : '#f43f5e');
+      ctx.fillStyle = barCol;
+      ctx.fillRect(barX, barY, barW * (1 - ratio), barH);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(barX + barW * (1 - star3X), barY - 1, 2, barH + 2);
+      ctx.fillRect(barX + barW * (1 - star2X), barY - 1, 2, barH + 2);
+
+      const curStarStr = st.bounces <= lvl.parBounces ? '★★★' : (st.bounces <= Math.ceil(lvl.parBounces * 1.65) ? '★★☆' : '★☆☆');
+      const nextTough = lvl.strings.find((s) => !s.cut && s.reqSharpness > st.sharpness);
+      ctx.font = '800 10px system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = barCol;
+      ctx.fillText(`${curStarStr} 弹跳 ${st.bounces}/${maxB}`, barX, barY + 18);
+
+      ctx.textAlign = 'right';
+      if (nextTough) {
+        ctx.fillStyle = '#fda4af';
+        ctx.fillText(`⚠ 下一门槛 Lv.${nextTough.reqSharpness}`, barX + barW, barY + 18);
+      } else {
+        ctx.fillStyle = '#4ade80';
+        ctx.fillText('✓ 全程绳阶已达标', barX + barW, barY + 18);
+      }
+
+      // B. Neon Overdrive Gauge
+      const odY = 36;
+      const odPct = inOverdrive ? (st.overdriveTimer / 2.5) : (st.overdrive / 100);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(barX, odY, barW, 7);
+      const odGrad = ctx.createLinearGradient(barX, odY, barX + barW, odY);
+      odGrad.addColorStop(0, '#38bdf8');
+      odGrad.addColorStop(1, '#ec4899');
+      ctx.fillStyle = odGrad;
+      ctx.fillRect(barX, odY, barW * Math.max(0, Math.min(1, odPct)), 7);
+
+      // C. Weapon Banner & Alignment Status
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '900 24px system-ui, sans-serif';
-      ctx.fillStyle = spec.blade;
-      ctx.shadowColor = spec.glow;
+      ctx.font = '900 20px system-ui, sans-serif';
+      ctx.fillStyle = inOverdrive ? '#f472b6' : spec.blade;
+      ctx.shadowColor = inOverdrive ? '#ec4899' : spec.glow;
       ctx.shadowBlur = 14;
-      ctx.fillText(`Lv.${st.sharpness} ${spec.name} · 破${spec.attackLayers}层`, this.W * 0.5, 36, this.W - 44);
+      const titleBanner = inOverdrive
+        ? `⚡ 霓虹过载 ${st.overdriveTimer.toFixed(1)}s · 无视绳阶`
+        : `Lv.${st.sharpness} ${spec.name} · 破${spec.attackLayers}层`;
+      ctx.fillText(titleBanner, this.W * 0.5, 62, this.W - 44);
       ctx.shadowBlur = 0;
 
-      ctx.font = '700 11.5px system-ui, sans-serif';
-      ctx.fillStyle = tipReady ? '#4ade80' : '#fbbf24';
-      ctx.fillText(tipReady ? '▼ 发光刃口朝下（点击发力破层）' : '▲ 刀背朝下（不点可弹绳进化 / 点击转刃朝下）', this.W * 0.5, 62);
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillStyle = inOverdrive ? '#38bdf8' : (tipReady ? '#4ade80' : '#fbbf24');
+      ctx.fillText(
+        inOverdrive
+          ? '⚡ 狂热冲刺中 · 破盾回弹跳！'
+          : (tipReady ? '▼ 发光刃口朝下（点击发力破层）' : '▲ 刀背朝下（弹绳进化 / 点击转刃朝下）'),
+        this.W * 0.5, 84
+      );
 
       for (const it of st.airItems) {
         const ix = railL + it.u * spanW;
         const iy = (it.baseY + Math.sin(st.animTime * 3.0 + it.phase) * 8) - st.cameraY;
-        if (iy < 70 || iy > this.H - 20) continue;
+        if (iy < 86 || iy > this.H - 20) continue;
+        if (it.magnetizing && !st.won) {
+          ctx.save();
+          ctx.strokeStyle = it.color;
+          ctx.globalAlpha = 0.5;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(ix, iy);
+          ctx.lineTo(railL + st.bx * spanW, st.by - st.cameraY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
         ctx.save();
         ctx.shadowColor = it.color;
         ctx.shadowBlur = 14;
@@ -1712,7 +1896,7 @@
         if (Math.max(yL, yR) < -36 || Math.min(yL, yR) > this.H + 36) continue;
 
         if (!s.cut) {
-          const canCut = st.sharpness >= s.reqSharpness;
+          const canCut = inOverdrive || st.sharpness >= s.reqSharpness;
           ctx.strokeStyle = s.color;
           ctx.lineWidth = s.thickness;
           ctx.beginPath();
@@ -1737,12 +1921,65 @@
             ctx.setLineDash([]);
           }
 
+          if (s.specialType === 'charge') {
+            ctx.save();
+            ctx.fillStyle = '#22d3ee';
+            ctx.shadowColor = '#22d3ee';
+            ctx.shadowBlur = 8;
+            ctx.font = '900 10px system-ui, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('⚡充能', railL + 6, yL - 9);
+            ctx.restore();
+          } else if (s.specialType === 'lava') {
+            ctx.save();
+            ctx.fillStyle = s.hp > 1 ? '#ff4d4d' : '#fb923c';
+            ctx.shadowColor = '#ef4444';
+            ctx.shadowBlur = 8;
+            ctx.font = '900 10px system-ui, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(s.hp > 1 ? '🔥双韧×2' : '🔥已裂', railL + 6, yL - 9);
+            ctx.restore();
+          } else if (s.specialType === 'vortex') {
+            ctx.save();
+            ctx.fillStyle = '#e879f9';
+            ctx.shadowColor = '#c084fc';
+            ctx.shadowBlur = 8;
+            ctx.font = '900 10px system-ui, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🧲磁力', railL + 6, yL - 9);
+            ctx.restore();
+          }
+
+          if (s.embeddedItem && !s.embeddedItem.collected) {
+            const ex = railL + s.embeddedItem.u * spanW;
+            const ey = this.getStringYAtU(s, s.embeddedItem.u) - st.cameraY;
+            ctx.save();
+            ctx.shadowColor = s.embeddedItem.color;
+            ctx.shadowBlur = 10;
+            ctx.fillStyle = s.embeddedItem.bg;
+            ctx.strokeStyle = s.embeddedItem.color;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(ex, ey, 12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+            ctx.font = '12px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(s.embeddedItem.icon, ex, ey + 0.5);
+            ctx.restore();
+          }
+
           if (s.guards.length > 0) {
             const slopeAng = Math.atan2(yR - yL, spanW);
             for (const g of s.guards) {
               if (g.broken) continue;
               const pStyle = getPlateStyle(g.level);
-              const canShatter = st.sharpness > g.level;
+              const canShatter = inOverdrive || st.sharpness > g.level;
               const gx = railL + g.u * spanW;
               const gy = this.getStringYAtU(s, g.u) - st.cameraY;
               const gw = g.halfW * 2 * spanW;
@@ -1809,6 +2046,17 @@
       }
 
       if (!st.won) {
+        for (const tr of st.bladeTrail) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, tr.life * 0.34);
+          ctx.translate(tr.x, tr.y - st.cameraY);
+          ctx.rotate(tr.angle);
+          ctx.scale(tr.scale, tr.scale);
+          ctx.shadowColor = tr.color;
+          ctx.shadowBlur = 18;
+          this.drawWeaponShape(ctx, { ...spec, blade: tr.color, rim: tr.color, glow: tr.color }, st.animTime);
+          ctx.restore();
+        }
         const bx = railL + st.bx * spanW;
         const by = st.by - st.cameraY;
         ctx.save();
