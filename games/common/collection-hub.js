@@ -54,7 +54,7 @@
     return activeTabId;
   }
 
-  function setActiveTab(tabId, slot) {
+  function setActiveTab(tabId, slot, autoStartAudio = false) {
     const valid = (tabId === 'all' || !!getGameById(tabId)) ? tabId : 'all';
     activeTabId = valid;
     writeSavedTab(valid);
@@ -63,11 +63,11 @@
     if (targetSlot) {
       targetSlot.lastSelectedTab = valid;
     }
-    syncOuterTheme(valid);
+    syncOuterTheme(valid, !!autoStartAudio);
     return valid;
   }
 
-  function syncOuterTheme(tabId) {
+  function syncOuterTheme(tabId, autoStartAudio = false) {
     const g = tabId && tabId !== 'all' ? getGameById(tabId) : null;
     const themeName = (g && g.darkTheme) ? g.id : 'default';
     if (typeof document !== 'undefined' && document.body && document.body.dataset) {
@@ -76,7 +76,7 @@
     const eng = getEngine();
     if (eng && eng.sfx && typeof eng.sfx.setBgmBank === 'function') {
       const bankId = (g && Array.isArray(g.bgmTracks) && g.bgmTracks.length) ? g.id : 'default';
-      eng.sfx.setBgmBank(bankId);
+      eng.sfx.setBgmBank(bankId, !!autoStartAudio);
     }
   }
 
@@ -386,7 +386,7 @@
   function launchGameLevel(game, levelIndex, lvl, eng) {
     if (!game) return;
     const targetEng = eng || getEngine();
-    setActiveTab(game.id, targetEng && targetEng.saves && targetEng.saves.getActiveSlot());
+    setActiveTab(game.id, targetEng && targetEng.saves && targetEng.saves.getActiveSlot(), true);
     game.launch(levelIndex, lvl, targetEng);
   }
 
@@ -445,7 +445,7 @@
   function launchSandLevel(levelIndex) {
     const eng = getEngine();
     if (!eng) return;
-    setActiveTab('sand', eng.saves && eng.saves.getActiveSlot());
+    setActiveTab('sand', eng.saves && eng.saves.getActiveSlot(), true);
     if (window.BladeStringSlicer) window.BladeStringSlicer.close(false);
     eng.modal = null;
     eng.initLevel(levelIndex);
@@ -1281,14 +1281,43 @@
       if (origRenderAmbient) origRenderAmbient(ctx);
     };
 
-    // 2b. Extensible Per-Game BGM Bank Manager on eng.sfx (supports 4+ custom WebAudio tracks per game!)
+    // 2b. Strict Isolated Per-Game BGM Channel Router (Zero Overlap Between Sand & Blade/Future Games!)
     if (eng.sfx && !eng.sfx.__bgcBgmHooked) {
       eng.sfx.__bgcBgmHooked = true;
       const sfx = eng.sfx;
+      const CHANNEL_STORE_KEY = 'bgc_bgm_channels_v2';
+      const channelPrefs = (() => {
+        try {
+          const raw = window.localStorage && window.localStorage.getItem(CHANNEL_STORE_KEY);
+          return raw ? JSON.parse(raw) : {};
+        } catch (e) { return {}; }
+      })();
+
+      function saveChannelPrefs() {
+        try {
+          if (window.localStorage) window.localStorage.setItem(CHANNEL_STORE_KEY, JSON.stringify(channelPrefs));
+        } catch (e) {}
+      }
+
+      function getChannelState(bankId) {
+        const key = bankId || 'default';
+        if (!channelPrefs[key]) {
+          channelPrefs[key] = {
+            trackIdx: key === 'default' ? (Number(sfx.trackIdx) || 0) : 0,
+            muted: key === 'default' ? !!sfx.muted : false
+          };
+        }
+        return channelPrefs[key];
+      }
+
       sfx.bgmBankId = 'default';
-      sfx.bankTrackIdx = {};
+      sfx.customBgmTimer = null;
+      sfx.customBgmStep = 0;
 
       const origGetCurrentTrack = sfx.getCurrentTrack.bind(sfx);
+      const origStartBgm = sfx.startBgm.bind(sfx);
+      const origPauseBgm = sfx.pauseBgm.bind(sfx);
+      const origResumeBgm = sfx.resumeBgm.bind(sfx);
       const origStartWebBgmFallback = sfx.startWebBgmFallback.bind(sfx);
       const origCycleMusicTrack = sfx.cycleMusicTrack.bind(sfx);
 
@@ -1298,66 +1327,69 @@
         return (g && Array.isArray(g.bgmTracks) && g.bgmTracks.length) ? g.bgmTracks : null;
       }
 
-      sfx.getCurrentTrack = function () {
-        const tracks = getBankTracks(this.bgmBankId);
-        if (tracks) {
-          const idx = (this.bankTrackIdx[this.bgmBankId] || 0) % tracks.length;
-          return tracks[idx];
+      function stopCustomBgm() {
+        if (sfx.customBgmTimer) {
+          clearInterval(sfx.customBgmTimer);
+          sfx.customBgmTimer = null;
         }
-        return origGetCurrentTrack();
-      };
+      }
 
-      sfx.setBgmBank = function (bankId) {
-        const target = getBankTracks(bankId) ? bankId : 'default';
-        if (this.bgmBankId === target) return;
-        this.bgmBankId = target;
-        if (this.bgmActive && !this.muted) {
-          this.stopWebBgm();
-          if (this.bgmAudio) { try { this.bgmAudio.pause(); } catch (e) {} }
-          this.webBgmStep = 0;
-          this.startBgm();
+      function stopDefaultBgm() {
+        sfx.stopWebBgm();
+        if (sfx.bgmAudio) {
+          try { sfx.bgmAudio.pause(); } catch (e) {}
         }
-      };
+      }
 
-      sfx.startWebBgmFallback = function () {
-        const tracks = getBankTracks(this.bgmBankId);
-        if (!tracks) return origStartWebBgmFallback();
-        if (this.webBgmTimer || this.muted) return;
-        this.unlock();
-        if (!this.ctx) return;
+      function stopAllBgm() {
+        stopCustomBgm();
+        stopDefaultBgm();
+      }
 
-        const idx = (this.bankTrackIdx[this.bgmBankId] || 0) % tracks.length;
+      function startCustomBgmLoop(bankId) {
+        const tracks = getBankTracks(bankId);
+        const st = getChannelState(bankId);
+        if (!tracks || st.muted) return;
+        stopDefaultBgm();
+        if (sfx.customBgmTimer) return;
+        sfx.unlock();
+        if (!sfx.ctx) return;
+
+        const idx = (st.trackIdx || 0) % tracks.length;
         const p = tracks[idx];
-        this.webBgmTimer = setInterval(() => {
-          if (this.muted || !this.ctx) return;
+        sfx.customBgmTimer = setInterval(() => {
+          if (sfx.bgmBankId !== bankId || getChannelState(bankId).muted || !sfx.ctx) {
+            stopCustomBgm();
+            return;
+          }
           try {
-            if (this.ctx.state === 'suspended' && this.ctx.resume) this.ctx.resume();
-            const t = this.ctx.currentTime;
-            const step = this.webBgmStep % p.melody.length;
+            if (sfx.ctx.state === 'suspended' && sfx.ctx.resume) sfx.ctx.resume();
+            const t = sfx.ctx.currentTime;
+            const step = sfx.customBgmStep % p.melody.length;
             const f = p.melody[step];
 
             // Lead synth + shimmer octave
             if (f > 0) {
-              const o = this.ctx.createOscillator();
-              const g = this.ctx.createGain();
+              const o = sfx.ctx.createOscillator();
+              const g = sfx.ctx.createGain();
               o.type = p.waveMain || 'sawtooth';
               o.frequency.setValueAtTime(f, t);
-              const filter = this.ctx.createBiquadFilter();
+              const filter = sfx.ctx.createBiquadFilter();
               filter.type = 'lowpass';
               filter.frequency.setValueAtTime(p.cutoff || 2200, t);
               g.gain.setValueAtTime(0.044, t);
               g.gain.exponentialRampToValueAtTime(0.0008, t + (p.noteLen || 0.19));
-              o.connect(filter); filter.connect(g); g.connect(this.ctx.destination);
+              o.connect(filter); filter.connect(g); g.connect(sfx.ctx.destination);
               o.start(t); o.stop(t + (p.noteLen || 0.21));
 
               if (p.waveSub) {
-                const o2 = this.ctx.createOscillator();
-                const g2 = this.ctx.createGain();
+                const o2 = sfx.ctx.createOscillator();
+                const g2 = sfx.ctx.createGain();
                 o2.type = p.waveSub;
                 o2.frequency.setValueAtTime(f * (p.subMult || 2), t);
                 g2.gain.setValueAtTime(0.015, t);
                 g2.gain.exponentialRampToValueAtTime(0.0005, t + 0.1);
-                o2.connect(g2); g2.connect(this.ctx.destination);
+                o2.connect(g2); g2.connect(sfx.ctx.destination);
                 o2.start(t); o2.stop(t + 0.11);
               }
             }
@@ -1366,13 +1398,13 @@
             if (p.chords && p.chords.length && step % 4 === 0) {
               const ch = p.chords[Math.floor(step / 8) % p.chords.length];
               ch.forEach((cf) => {
-                const co = this.ctx.createOscillator();
-                const cg = this.ctx.createGain();
+                const co = sfx.ctx.createOscillator();
+                const cg = sfx.ctx.createGain();
                 co.type = 'triangle';
                 co.frequency.setValueAtTime(cf, t);
                 cg.gain.setValueAtTime(0.022, t);
                 cg.gain.exponentialRampToValueAtTime(0.0006, t + 0.34);
-                co.connect(cg); cg.connect(this.ctx.destination);
+                co.connect(cg); cg.connect(sfx.ctx.destination);
                 co.start(t); co.stop(t + 0.36);
               });
             }
@@ -1381,16 +1413,16 @@
             if (p.bass && p.bass.length && step % 2 === 0) {
               const bf = p.bass[Math.floor(step / 2) % p.bass.length];
               if (bf > 0) {
-                const bo = this.ctx.createOscillator();
-                const bg = this.ctx.createGain();
+                const bo = sfx.ctx.createOscillator();
+                const bg = sfx.ctx.createGain();
                 bo.type = 'sawtooth';
                 bo.frequency.setValueAtTime(bf, t);
-                const bflt = this.ctx.createBiquadFilter();
+                const bflt = sfx.ctx.createBiquadFilter();
                 bflt.type = 'lowpass';
                 bflt.frequency.setValueAtTime(480, t);
                 bg.gain.setValueAtTime(0.052, t);
                 bg.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-                bo.connect(bflt); bflt.connect(bg); bg.connect(this.ctx.destination);
+                bo.connect(bflt); bflt.connect(bg); bg.connect(sfx.ctx.destination);
                 bo.start(t); bo.stop(t + 0.24);
               }
             }
@@ -1399,58 +1431,136 @@
             if (p.drums) {
               const beat = step % 8;
               if (beat === 0 || beat === 4 || (p.drums === 'double' && beat === 6)) {
-                const ko = this.ctx.createOscillator();
-                const kg = this.ctx.createGain();
+                const ko = sfx.ctx.createOscillator();
+                const kg = sfx.ctx.createGain();
                 ko.type = 'sine';
                 ko.frequency.setValueAtTime(145, t);
                 ko.frequency.exponentialRampToValueAtTime(42, t + 0.08);
                 kg.gain.setValueAtTime(0.095, t);
                 kg.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
-                ko.connect(kg); kg.connect(this.ctx.destination);
+                ko.connect(kg); kg.connect(sfx.ctx.destination);
                 ko.start(t); ko.stop(t + 0.11);
               }
               if (beat % 2 === 1) {
-                const ho = this.ctx.createOscillator();
-                const hg = this.ctx.createGain();
+                const ho = sfx.ctx.createOscillator();
+                const hg = sfx.ctx.createGain();
                 ho.type = 'square';
                 ho.frequency.setValueAtTime(6400 + (step % 3) * 900, t);
                 hg.gain.setValueAtTime(0.011, t);
                 hg.gain.exponentialRampToValueAtTime(0.0004, t + 0.032);
-                ho.connect(hg); hg.connect(this.ctx.destination);
+                ho.connect(hg); hg.connect(sfx.ctx.destination);
                 ho.start(t); ho.stop(t + 0.036);
               }
             }
 
-            this.webBgmStep++;
+            sfx.customBgmStep++;
           } catch (e) {}
         }, p.intervalMs || 180);
+      }
+
+      sfx.getCurrentTrack = function () {
+        const tracks = getBankTracks(this.bgmBankId);
+        if (tracks) {
+          const st = getChannelState(this.bgmBankId);
+          return tracks[(st.trackIdx || 0) % tracks.length];
+        }
+        return origGetCurrentTrack();
+      };
+
+      sfx.startBgm = function () {
+        this.bgmActive = true;
+        const tracks = getBankTracks(this.bgmBankId);
+        const st = getChannelState(this.bgmBankId);
+        this.muted = !!st.muted;
+        if (tracks) {
+          stopDefaultBgm();
+          if (!st.muted) startCustomBgmLoop(this.bgmBankId);
+          return;
+        }
+        stopCustomBgm();
+        this.trackIdx = st.trackIdx || 0;
+        if (!st.muted) origStartBgm();
+      };
+
+      sfx.pauseBgm = function () {
+        stopAllBgm();
+        origPauseBgm();
+      };
+
+      sfx.resumeBgm = function () {
+        if (!this.bgmActive) return;
+        const st = getChannelState(this.bgmBankId);
+        this.muted = !!st.muted;
+        if (st.muted) return;
+        this.startBgm();
+      };
+
+      sfx.startWebBgmFallback = function () {
+        const tracks = getBankTracks(this.bgmBankId);
+        if (tracks) {
+          stopDefaultBgm();
+          if (!getChannelState(this.bgmBankId).muted) startCustomBgmLoop(this.bgmBankId);
+          return;
+        }
+        stopCustomBgm();
+        return origStartWebBgmFallback();
+      };
+
+      sfx.setBgmBank = function (bankId, autoStart = false) {
+        const target = getBankTracks(bankId) ? bankId : 'default';
+        const changed = (this.bgmBankId !== target);
+        if (changed) {
+          stopAllBgm();
+          this.bgmBankId = target;
+          this.customBgmStep = 0;
+          this.webBgmStep = 0;
+        }
+        const st = getChannelState(target);
+        this.muted = !!st.muted;
+        if (target === 'default') this.trackIdx = st.trackIdx || 0;
+
+        if ((changed || autoStart) && (this.bgmActive || autoStart)) {
+          this.bgmActive = true;
+          if (!st.muted) {
+            this.startBgm();
+          }
+        }
       };
 
       sfx.cycleMusicTrack = function () {
         const tracks = getBankTracks(this.bgmBankId);
-        if (!tracks) return origCycleMusicTrack();
-        this.unlock();
-        const curIdx = this.bankTrackIdx[this.bgmBankId] || 0;
-        if (this.muted) {
-          this.muted = false;
-          this.bankTrackIdx[this.bgmBankId] = 0;
-        } else if (curIdx + 1 < tracks.length) {
-          this.bankTrackIdx[this.bgmBankId] = curIdx + 1;
-        } else {
-          this.muted = true;
+        const st = getChannelState(this.bgmBankId);
+        if (!tracks) {
+          stopCustomBgm();
+          this.muted = !!st.muted;
+          this.trackIdx = st.trackIdx || 0;
+          const res = origCycleMusicTrack();
+          st.muted = !!this.muted;
+          st.trackIdx = this.trackIdx;
+          saveChannelPrefs();
+          return res;
         }
-        this.savePref();
-        this.webBgmStep = 0;
-        this.stopWebBgm();
-        if (this.bgmAudio) { try { this.bgmAudio.pause(); } catch (e) {} }
-        if (this.muted) {
-          this.pauseBgm();
-          return { muted: true, label: '音乐音效已关' };
+        this.unlock();
+        stopAllBgm();
+        if (st.muted) {
+          st.muted = false;
+          st.trackIdx = 0;
+        } else if ((st.trackIdx || 0) + 1 < tracks.length) {
+          st.trackIdx = (st.trackIdx || 0) + 1;
+        } else {
+          st.muted = true;
+        }
+        this.muted = !!st.muted;
+        saveChannelPrefs();
+        this.customBgmStep = 0;
+
+        if (st.muted) {
+          return { muted: true, label: '飞刀音乐已关' };
         }
         this.bgmActive = true;
-        this.startWebBgmFallback();
+        startCustomBgmLoop(this.bgmBankId);
         const tr = this.getCurrentTrack();
-        const nextIdx = (this.bankTrackIdx[this.bgmBankId] || 0) + 1;
+        const nextIdx = (st.trackIdx || 0) + 1;
         return {
           muted: false,
           track: tr,
@@ -1459,12 +1569,32 @@
       };
     }
 
+    // 2c. Prevent underlying Sand/Map canvas from capturing pointer events when any DOM overlay is open
+    function isAnyOverlayOpen() {
+      if (typeof document === 'undefined' || !document.getElementById) return false;
+      const ids = ['blade-stage-overlay', 'bgc-picker-overlay', 'bgc-blade-codex-overlay'];
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el && el.classList && el.classList.contains('open')) return true;
+      }
+      return false;
+    }
+    ['onTouchStart', 'onTouchMove', 'onTouchEnd'].forEach((fnName) => {
+      if (typeof eng[fnName] === 'function') {
+        const origFn = eng[fnName].bind(eng);
+        eng[fnName] = function (e) {
+          if (isAnyOverlayOpen()) return;
+          return origFn(e);
+        };
+      }
+    });
+
     // 3. Intercept map actions (tabs, header actions, direct launch, picker, quick-play)
     const origExecuteAction = eng.executeAction.bind(eng);
     eng.executeAction = function (action, payload) {
       if (action === 'select-hub-tab') {
         this.chapterDropdownOpen = false;
-        setActiveTab(payload, this.saves.getActiveSlot());
+        setActiveTab(payload, this.saves.getActiveSlot(), true);
         return;
       }
       if (action === 'hub-tab-scroll') {
