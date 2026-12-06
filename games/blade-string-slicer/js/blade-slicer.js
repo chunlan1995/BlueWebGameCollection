@@ -79,6 +79,114 @@
     };
   }
 
+  // 4 Original Cyber-Martial Arcade BGM Tracks for Blade String Slicer
+  const BLADE_BGM_TRACKS = [
+    {
+      id: 0,
+      name: '刃影疾风',
+      badge: '1',
+      intervalMs: 165,
+      waveMain: 'sawtooth',
+      waveSub: 'triangle',
+      subMult: 2,
+      cutoff: 2400,
+      noteLen: 0.16,
+      drums: 'pulse',
+      // D Minor / Japanese Hirajoshi-inspired Cyber-Ninja lead
+      melody: [
+        587.33, 0, 659.25, 698.46, 880.00, 0, 698.46, 659.25,
+        587.33, 659.25, 0, 440.00, 523.25, 587.33, 0, 0,
+        880.00, 0, 932.33, 880.00, 698.46, 659.25, 587.33, 0,
+        659.25, 698.46, 880.00, 1174.66, 880.00, 0, 659.25, 0
+      ],
+      chords: [
+        [293.66, 349.23, 440.00],
+        [233.08, 293.66, 349.23],
+        [261.63, 329.63, 392.00],
+        [220.00, 277.18, 329.63]
+      ],
+      bass: [146.83, 146.83, 116.54, 116.54, 130.81, 130.81, 110.00, 146.83]
+    },
+    {
+      id: 1,
+      name: '霓虹斩弦',
+      badge: '2',
+      intervalMs: 185,
+      waveMain: 'triangle',
+      waveSub: 'sawtooth',
+      subMult: 0.5,
+      cutoff: 2000,
+      noteLen: 0.21,
+      drums: 'pulse',
+      // E Minor Retro-Neon Synthwave Arcade groove
+      melody: [
+        659.25, 0, 783.99, 987.77, 0, 880.00, 783.99, 659.25,
+        587.33, 0, 659.25, 783.99, 0, 659.25, 493.88, 0,
+        659.25, 783.99, 987.77, 1174.66, 0, 987.77, 880.00, 783.99,
+        739.99, 0, 880.00, 987.77, 659.25, 0, 0, 0
+      ],
+      chords: [
+        [329.63, 392.00, 493.88],
+        [261.63, 329.63, 392.00],
+        [293.66, 369.99, 440.00],
+        [246.94, 311.13, 369.99]
+      ],
+      bass: [164.81, 164.81, 130.81, 130.81, 146.83, 146.83, 123.47, 146.83]
+    },
+    {
+      id: 2,
+      name: '星陨剑狱',
+      badge: '3',
+      intervalMs: 155,
+      waveMain: 'sawtooth',
+      waveSub: 'square',
+      subMult: 2,
+      cutoff: 2600,
+      noteLen: 0.15,
+      drums: 'double',
+      // A Minor Dramatic Action / Boss Gauntlet
+      melody: [
+        880.00, 0, 1046.50, 987.77, 880.00, 783.99, 659.25, 0,
+        698.46, 880.00, 1046.50, 0, 987.77, 783.99, 659.25, 0,
+        880.00, 987.77, 1046.50, 1318.51, 0, 1174.66, 1046.50, 987.77,
+        880.00, 783.99, 659.25, 783.99, 880.00, 0, 0, 0
+      ],
+      chords: [
+        [220.00, 261.63, 329.63],
+        [174.61, 220.00, 261.63],
+        [196.00, 246.94, 293.66],
+        [164.81, 207.65, 246.94]
+      ],
+      bass: [110.00, 110.00, 87.31, 87.31, 98.00, 98.00, 82.41, 110.00]
+    },
+    {
+      id: 3,
+      name: '终焉神兵',
+      badge: '4',
+      intervalMs: 148,
+      waveMain: 'square',
+      waveSub: 'sawtooth',
+      subMult: 2,
+      cutoff: 2800,
+      noteLen: 0.14,
+      drums: 'double',
+      // C Minor High-Energy Electronic Finale (Cm - Ab - Bb - G)
+      melody: [
+        523.25, 622.25, 783.99, 1046.50, 0, 932.33, 783.99, 622.25,
+        698.46, 0, 830.61, 1046.50, 932.33, 783.99, 698.46, 0,
+        783.99, 932.33, 1046.50, 1244.51, 0, 1046.50, 932.33, 783.99,
+        932.33, 783.99, 698.46, 622.25, 523.25, 0, 783.99, 0
+      ],
+      chords: [
+        [261.63, 311.13, 392.00],
+        [207.65, 261.63, 311.13],
+        [233.08, 293.66, 349.23],
+        [196.00, 246.94, 293.66]
+      ],
+      bass: [130.81, 130.81, 103.83, 103.83, 116.54, 116.54, 98.00, 130.81]
+    }
+  ];
+
   class BladeAudio {
     constructor() { this.ctx = null; }
     ensure() {
@@ -442,7 +550,10 @@
             <div class="blade-hud-lvl" id="blade-hud-lvl">第 1 关 · 飞刀斩弦</div>
             <div class="blade-hud-sub" id="blade-hud-sub">余绳 0 · Lv.1 · 弹跳 0/12</div>
           </div>
-          <button class="blade-hud-btn" id="blade-btn-restart" type="button">重来</button>
+          <div class="blade-hud-right">
+            <button class="blade-hud-btn bgm-btn" id="blade-btn-bgm" type="button">♪1</button>
+            <button class="blade-hud-btn" id="blade-btn-restart" type="button">重来</button>
+          </div>
         </div>
         <canvas id="blade-canvas"></canvas>
         <div class="blade-result-backdrop" id="blade-result-backdrop">
@@ -461,6 +572,14 @@
 
       el.querySelector('#blade-btn-back').addEventListener('click', () => this.close(true));
       el.querySelector('#blade-btn-restart').addEventListener('click', () => this.startLevel(this.levelIndex));
+      el.querySelector('#blade-btn-bgm').addEventListener('click', () => {
+        const eng = window.SandBlockGame && window.SandBlockGame.engine;
+        if (!eng || !eng.sfx) return;
+        if (typeof eng.sfx.setBgmBank === 'function') eng.sfx.setBgmBank('blade');
+        const res = eng.sfx.cycleMusicTrack();
+        this.syncBgmButton();
+        if (res && res.label && this.state) this.addPopup(res.label, '#fbbf24');
+      });
 
       const onTap = () => {
         if (!this.active || !this.state || this.state.ended) return;
@@ -531,7 +650,10 @@
         eng.modal = null;
         eng.state.paused = true;
         eng.sfx.setSandFlow(0);
+        if (typeof eng.sfx.setBgmBank === 'function') eng.sfx.setBgmBank('blade');
+        eng.sfx.startBgm();
       }
+      this.syncBgmButton();
       this.overlay.classList.add('open');
       this.active = true;
       this.resize();
@@ -1101,6 +1223,19 @@
       actions.appendChild(mapBtn);
 
       rb.classList.add('open');
+    }
+
+    syncBgmButton() {
+      if (!this.overlay) return;
+      const btn = this.overlay.querySelector('#blade-btn-bgm');
+      const eng = window.SandBlockGame && window.SandBlockGame.engine;
+      if (!btn || !eng || !eng.sfx) return;
+      if (eng.sfx.muted) {
+        btn.textContent = '🔇';
+      } else {
+        const tr = typeof eng.sfx.getCurrentTrack === 'function' ? eng.sfx.getCurrentTrack() : null;
+        btn.textContent = `♪${(tr && tr.badge) || '1'}`;
+      }
     }
 
     syncHud() {
@@ -1759,6 +1894,7 @@
       desc: '点击控刃对准、20种唯一发光刃形态与空中道具博弈',
       accent: '#ec4899',
       darkTheme: true,
+      bgmTracks: BLADE_BGM_TRACKS,
       getChapterName: (ch) => getBladeChapterName(ch),
       getLevelMeta: (levelId) => getBladeLevelMeta(levelId),
       headerActions: [
@@ -1771,5 +1907,8 @@
       ],
       launch: (levelIndex) => slicer.open(levelIndex)
     });
+    if (typeof window.BlueGameCollection.syncOuterTheme === 'function') {
+      window.BlueGameCollection.syncOuterTheme(window.BlueGameCollection.getActiveTab());
+    }
   }
 })();
