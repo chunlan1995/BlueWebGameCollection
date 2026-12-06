@@ -229,6 +229,14 @@
     const idx = GAMES.findIndex((g) => g.id === def.id);
     if (idx >= 0) GAMES[idx] = def;
     else GAMES.push(def);
+    // Re-sync saved tab & outer theme/BGM bank when game scripts load after collection-hub.js
+    const eng = getEngine();
+    const slot = eng && eng.saves && eng.saves.getActiveSlot && eng.saves.getActiveSlot();
+    const savedTab = (slot && slot.lastSelectedTab) || readSavedTab();
+    if (savedTab === def.id) {
+      activeTabId = def.id;
+      syncOuterTheme(def.id, false);
+    }
   }
 
   function getEngine() {
@@ -386,7 +394,7 @@
   function launchGameLevel(game, levelIndex, lvl, eng) {
     if (!game) return;
     const targetEng = eng || getEngine();
-    setActiveTab(game.id, targetEng && targetEng.saves && targetEng.saves.getActiveSlot(), true);
+    setActiveTab(game.id, targetEng && targetEng.saves && targetEng.saves.getActiveSlot());
     game.launch(levelIndex, lvl, targetEng);
   }
 
@@ -1312,6 +1320,7 @@
 
       sfx.bgmBankId = 'default';
       sfx.customBgmTimer = null;
+      sfx.customBgmPlayingKey = null;
       sfx.customBgmStep = 0;
 
       const origGetCurrentTrack = sfx.getCurrentTrack.bind(sfx);
@@ -1320,6 +1329,7 @@
       const origResumeBgm = sfx.resumeBgm.bind(sfx);
       const origStartWebBgmFallback = sfx.startWebBgmFallback.bind(sfx);
       const origCycleMusicTrack = sfx.cycleMusicTrack.bind(sfx);
+      const origUnlock = sfx.unlock.bind(sfx);
 
       function getBankTracks(bankId) {
         if (!bankId || bankId === 'default') return null;
@@ -1332,6 +1342,7 @@
           clearInterval(sfx.customBgmTimer);
           sfx.customBgmTimer = null;
         }
+        sfx.customBgmPlayingKey = null;
       }
 
       function stopDefaultBgm() {
@@ -1366,21 +1377,30 @@
         const st = getChannelState(bankId);
         if (!tracks || st.muted) return;
         stopDefaultBgm();
-        if (sfx.customBgmTimer) return;
+        const idx = (st.trackIdx || 0) % tracks.length;
+        const playKey = `${bankId}:${idx}`;
+        if (sfx.customBgmTimer && sfx.customBgmPlayingKey === playKey) return;
+        stopCustomBgm();
         sfx.unlock();
         if (!sfx.ctx) return;
 
-        const idx = (st.trackIdx || 0) % tracks.length;
         const p = tracks[idx];
         const noiseBuf = getNoiseBuffer(sfx.ctx);
+        sfx.customBgmPlayingKey = playKey;
 
         sfx.customBgmTimer = setInterval(() => {
           if (sfx.bgmBankId !== bankId || getChannelState(bankId).muted || !sfx.ctx) {
             stopCustomBgm();
             return;
           }
+          if (sfx.bgmAudio) {
+            try { sfx.bgmAudio.pause(); } catch (e) {}
+          }
           try {
-            if (sfx.ctx.state === 'suspended' && sfx.ctx.resume) sfx.ctx.resume();
+            if (sfx.ctx.state === 'suspended') {
+              if (sfx.ctx.resume) sfx.ctx.resume();
+              return;
+            }
             const ctx = sfx.ctx;
             const t = ctx.currentTime;
             const step = sfx.customBgmStep % p.melody.length;
@@ -1561,6 +1581,13 @@
           } catch (e) {}
         }, p.intervalMs || 130);
       }
+
+      sfx.unlock = function () {
+        if (this.bgmBankId && this.bgmBankId !== 'default') {
+          stopDefaultBgm();
+        }
+        return origUnlock();
+      };
 
       sfx.getCurrentTrack = function () {
         const tracks = getBankTracks(this.bgmBankId);

@@ -86,8 +86,10 @@ class WxSoundEngine {
       bgm.loop = true;
       bgm.volume = 0.38;
       bgm.onError(() => {
+        if (this.bgmAudio !== bgm) return;
         this.bgmAudio = null;
-        if (this.bgmActive && !this.muted) this.startWebBgmFallback();
+        const isDefaultBank = !this.bgmBankId || this.bgmBankId === 'default';
+        if (isDefaultBank && this.bgmActive && !this.muted) this.startWebBgmFallback();
       });
       this.bgmAudio = bgm;
       this.bgmAudioTrack = idx;
@@ -168,7 +170,7 @@ class WxSoundEngine {
 
   // 4 Distinct Polyphonic WebAudio Arrangements for zero-dependency Web / Canvas play!
   startWebBgmFallback() {
-    if (this.webBgmTimer || this.muted) return;
+    if ((this.bgmBankId && this.bgmBankId !== 'default') || this.webBgmTimer || this.muted) return;
     this.unlock();
     if (!this.ctx) return;
 
@@ -231,9 +233,15 @@ class WxSoundEngine {
 
     const p = presets[this.trackIdx % presets.length];
     this.webBgmTimer = setInterval(() => {
-      if (this.muted || !this.ctx) return;
+      if ((this.bgmBankId && this.bgmBankId !== 'default') || this.muted || !this.ctx) {
+        this.stopWebBgm();
+        return;
+      }
       try {
-        if (this.ctx.state === 'suspended' && this.ctx.resume) this.ctx.resume();
+        if (this.ctx.state === 'suspended') {
+          if (this.ctx.resume) this.ctx.resume();
+          return;
+        }
         const t = this.ctx.currentTime;
         const idx = this.webBgmStep % p.melody.length;
         const f = p.melody[idx];
@@ -285,7 +293,8 @@ class WxSoundEngine {
   }
 
   unlock() {
-    if (this.bgmActive && !this.muted && this.bgmAudio) {
+    const isDefaultBank = !this.bgmBankId || this.bgmBankId === 'default';
+    if (isDefaultBank && this.bgmActive && !this.muted && this.bgmAudio) {
       try { this.bgmAudio.play(); } catch (e) {}
     }
     if (this.ctx) {
