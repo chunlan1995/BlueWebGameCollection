@@ -214,23 +214,29 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px 6px;
-  gap: 8px;
-  background: linear-gradient(180deg, rgba(15, 18, 32, 0.96) 0%, rgba(6, 7, 12, 0.2) 100%);
-  z-index: 2;
+  padding: 8px 10px 4px;
+  gap: 6px;
+  background: rgba(13, 16, 29, 0.96);
+  z-index: 3;
 }
 .blade-hud-btn {
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.08);
   color: #f1f5f9;
-  border-radius: 10px;
-  padding: 6px 10px;
-  font-size: 12px;
+  border-radius: 9px;
+  padding: 5px 8px;
+  font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
 }
 .blade-hud-btn:active {
   background: rgba(255, 255, 255, 0.18);
+}
+.blade-hud-btn.codex-btn {
+  color: #c4b5fd;
+  border-color: rgba(167, 139, 250, 0.38);
+  background: rgba(124, 58, 237, 0.16);
 }
 .blade-hud-center {
   text-align: center;
@@ -238,7 +244,7 @@
   min-width: 0;
 }
 .blade-hud-lvl {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   color: #e2e8f0;
   white-space: nowrap;
@@ -246,10 +252,62 @@
   text-overflow: ellipsis;
 }
 .blade-hud-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #94a3b8;
-  margin-top: 2px;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+
+/* Live 3-Mode Gameplay Switcher Bar */
+.blade-mode-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  padding: 4px 10px 6px;
+  background: linear-gradient(180deg, rgba(13, 16, 29, 0.96) 0%, rgba(6, 7, 12, 0.72) 100%);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  z-index: 3;
+}
+.blade-mode-pill {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.55);
+  color: #94a3b8;
+  border-radius: 9px;
+  padding: 5px 4px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.blade-mode-pill:hover {
+  color: #e2e8f0;
+  border-color: rgba(244, 114, 182, 0.45);
+}
+.blade-mode-pill.active[data-mode="smash"] {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.28) 0%, rgba(245, 158, 11, 0.28) 100%);
+  border-color: #fbbf24;
+  color: #fef08a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.22);
+}
+.blade-mode-pill.active[data-mode="flip"] {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.32) 0%, rgba(139, 92, 246, 0.32) 100%);
+  border-color: #f472b6;
+  color: #fbcfe8;
+  box-shadow: 0 0 12px rgba(244, 114, 182, 0.24);
+}
+.blade-mode-pill.active[data-mode="ricochet"] {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.30) 0%, rgba(59, 130, 246, 0.30) 100%);
+  border-color: #38bdf8;
+  color: #bae6fd;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.24);
+}
+
 #blade-canvas {
   flex: 1;
   width: 100%;
@@ -272,33 +330,54 @@
 }
 .blade-result-card {
   width: 100%;
-  max-width: 330px;
+  max-width: 336px;
   background: linear-gradient(180deg, #171a2b 0%, #0f1220 100%);
   border: 1.5px solid #4c3f7a;
   border-radius: 20px;
-  padding: 20px 18px;
+  padding: 18px 16px;
   text-align: center;
   box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
 }
 .blade-result-title {
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 900;
   color: #fff;
 }
 .blade-result-stars {
-  font-size: 30px;
+  font-size: 28px;
   letter-spacing: 6px;
-  margin: 8px 0;
+  margin: 6px 0;
   color: #fbbf24;
 }
 .blade-result-stats {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #cbd5e1;
-  line-height: 1.6;
+  line-height: 1.55;
   background: rgba(255, 255, 255, 0.06);
   border-radius: 12px;
-  padding: 10px;
-  margin: 10px 0 14px;
+  padding: 9px 10px;
+  margin: 8px 0 12px;
+}
+.blade-result-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.blade-res-mode-btn {
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(30, 41, 59, 0.75);
+  color: #cbd5e1;
+  border-radius: 9px;
+  padding: 7px 4px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.blade-res-mode-btn.current {
+  border-color: #f472b6;
+  color: #fbcfe8;
+  background: rgba(236, 72, 153, 0.22);
 }
 .blade-result-actions {
   display: grid;
@@ -309,7 +388,7 @@
   border: none;
   border-radius: 12px;
   padding: 10px 8px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   color: #fff;
   cursor: pointer;
@@ -364,7 +443,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   flex-shrink: 0;
 }
 .bgc-codex-title {
@@ -373,9 +452,33 @@
   color: #f8fafc;
 }
 .bgc-codex-sub {
-  font-size: 11.5px;
+  font-size: 11px;
   color: #94a3b8;
   margin-top: 3px;
+}
+.bgc-codex-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+.bgc-codex-auto-btn {
+  width: 100%;
+  border: 1.5px solid rgba(56, 189, 248, 0.4);
+  background: rgba(14, 116, 144, 0.22);
+  color: #bae6fd;
+  border-radius: 11px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.bgc-codex-auto-btn.selected {
+  border-color: #facc15;
+  background: rgba(234, 179, 8, 0.22);
+  color: #fef08a;
 }
 .bgc-codex-grid {
   flex: 1;
@@ -396,6 +499,15 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.bgc-weapon-item:active {
+  transform: scale(0.97);
+}
+.bgc-weapon-item.selected {
+  box-shadow: 0 0 0 2px #facc15, 0 8px 20px rgba(250, 204, 21, 0.22);
+  background: linear-gradient(180deg, rgba(55, 48, 107, 0.95) 0%, rgba(24, 24, 48, 0.98) 100%);
 }
 .bgc-weapon-top {
   width: 100%;
@@ -469,11 +581,11 @@ body[data-bgc-theme="blade"] #code-text-input {
 .blade-hud-right {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 .blade-hud-btn.bgm-btn {
-  padding: 6px 8px;
+  padding: 5px 7px;
   color: #fbbf24;
   border-color: rgba(251, 191, 36, 0.35);
 }
