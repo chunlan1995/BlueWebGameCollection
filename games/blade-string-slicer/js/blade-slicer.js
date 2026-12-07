@@ -1,13 +1,9 @@
-/* BlueWebGameCollection — Game #2: 飞刀斩弦 (Blade String Slicer — Direction B Tactical Dial Edition)
- * - Pure 1-Button Mastery, Zero X-Axis RNG: Blade bounces cleanly on center axis; 100% skill & tactical planning.
- * - 360° 4-Zone Tactical Dial around the spinning blade (What-You-See-Is-What-You-Get on tap):
- *     ★ Golden Core (22°, 44° in Flow): 一闪·居合 (PERFECT) — 60ms hitstop, FREE bounce, +1 tier, +3 tier pierce, 2x layers, detonates Fuse ropes!
- *     ▼ Green Arc (70°): 稳妥斩击 (SLASH) — steady multi-layer cut; weakens higher-tier ropes by -1 instead of hard-walling.
- *     🔨 Blue Arc (140° top): 主动锻击 (FORGE SLAM) — +2 tiers (+3 on Spring rope) + grants Armor-Break Charge for next strike!
- *     ✗ Red Sides (75°): 横刃弹刀 (CLANK) — wastes 1 bounce & accelerates spin +35% for 2.2s.
- * - 5 Full-Width Tactical Rope Archetypes (visible 7-row queue below blade):
- *     Normal / ⚡ Spring Forge / 🛡️ Pulse Armor / ❄️ Frost Bullet-Time / 🔥 Fuse Blast
- * - 20 Unique Glowing-Edge Weapon Silhouettes (Lv.1..Lv.20) + 4 Cyberpunk BGM Tracks + Weapon Codex.
+/* BlueWebGameCollection — Game #2: 飞刀斩弦 (Blade String Slicer — Direction B Minimalist Tactical Dial)
+ * - Pure 1-Button Mastery, Zero X-Axis RNG, Zero Infinite-Farming Exploit:
+ *   - Normal ropes NEVER upgrade on handle-down bounce; only Golden Perfect (+1) or consuming a 🔨 Forge Rope (+2 + Armor Break) upgrades!
+ *   - Mandatory 100°..135° angular kick on every rebound prevents blind same-zone spam tapping.
+ *   - Multi-slice capped at 1..2 layers (Slash) / 2..3 layers (Perfect) + Tactical Gate Stop on Armor/Fuse/Forge ropes.
+ *   - Minimalist 2+1 Color Tactical Dial (Gold=Perfect, Green=Slash, Contextual Top Blue ONLY above 🔨 Forge Ropes) + zero rope text clutter.
  */
 (function () {
   const MAX_LEVEL = 20;
@@ -63,7 +59,7 @@
     return {
       ...base,
       level: lv,
-      attackLayers: Math.min(8, 1 + Math.floor((lv + 1) / 3)), // 1..8 layers per steady slash; Perfect doubles!
+      attackLayers: lv >= 8 ? 2 : 1, // Capped 1..2 layers on Slash, 2..3 on Perfect (no 2-tap level wipe)
       scale: Math.min(1.26, 0.90 + (lv - 1) * 0.019),
       gravity: 820
     };
@@ -490,12 +486,10 @@
     const paletteOffset = (levelId - 1) % BAND_PALETTE.length;
     const strings = [];
 
-    // Pre-assign tactical full-width archetypes in deliberate combo patterns
     const types = new Array(totalStrings).fill('normal');
     for (let i = 2; i < totalStrings - 1; i++) {
       if (types[i] !== 'normal') continue;
       const roll = rng();
-      // Intentional combo set-piece on Lv.5+: Frost -> Fuse -> Armor (+Armor)
       if (levelId >= 5 && i + 3 < totalStrings && roll < 0.085) {
         types[i] = 'frost';
         types[i + 1] = 'fuse';
@@ -564,10 +558,9 @@
       });
     }
 
-    const forgeEstimate = Math.max(1, Math.ceil((maxReqSharpness - 1) * 0.48));
-    const avgLayers = Math.max(2, Math.round(1 + (1 + maxReqSharpness) * 0.16));
-    const parBounces = Math.max(8, forgeEstimate + Math.ceil(totalStrings / avgLayers) + Math.ceil(armorCount * 0.35) + 2);
-    const maxBounces = Math.max(parBounces + 7, Math.ceil(parBounces * 1.85));
+    const avgLayers = maxReqSharpness >= 8 ? 1.85 : 1.45;
+    const parBounces = Math.max(10, Math.ceil(totalStrings / avgLayers) + Math.ceil(armorCount * 0.4));
+    const maxBounces = Math.max(parBounces + 8, Math.ceil(parBounces * 1.75));
 
     return {
       levelId,
@@ -688,12 +681,22 @@
       });
     }
 
-    getDialZone(angle, flowReady) {
+    getNextUncutRope() {
+      if (!this.levelDef || !this.levelDef.strings) return null;
+      return this.levelDef.strings.find((s) => !s.cut) || null;
+    }
+
+    isForgeAvailable() {
+      const next = this.getNextUncutRope();
+      return !!(next && next.specialType === 'spring');
+    }
+
+    getDialZone(angle, flowReady, forgeAvailable) {
       const norm = Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)));
       const perfHalf = flowReady ? DIAL_FLOW_HALF : DIAL_PERFECT_HALF;
       if (norm <= perfHalf) return 'perfect';
       if (norm <= DIAL_SLASH_HALF) return 'slash';
-      if (norm >= DIAL_FORGE_MIN) return 'forge';
+      if (forgeAvailable && norm >= DIAL_FORGE_MIN) return 'forge';
       return 'clank';
     }
 
@@ -709,8 +712,7 @@
       this.audio.ensure();
       this.audio.playTap();
 
-      // What-You-See-Is-What-You-Get: Lock exact current dial angle & slam straight down!
-      const zone = this.getDialZone(st.angle, st.flowReady);
+      const zone = this.getDialZone(st.angle, st.flowReady, this.isForgeAvailable());
       st.diveLocked = true;
       st.diveZone = zone;
       st.angVel = 0;
@@ -884,6 +886,7 @@
       st.passIsPerfect = false;
       st.strikePowerLeft = 0;
       if (flipDir) st.spinDir *= -1;
+      st.angle += st.spinDir * (1.75 + Math.random() * 0.60);
       st.angVel = st.spinDir * lvl.baseSpinSpeed;
     }
 
@@ -1015,14 +1018,13 @@
             let action = st.diveZone;
             let isPassive = false;
             if (!st.diveLocked && !st.inSlicePass) {
-              const rawZone = this.getDialZone(st.angle, false);
+              const rawZone = this.getDialZone(st.angle, false, this.isForgeAvailable());
               action = rawZone === 'perfect' ? 'slash' : rawZone;
               isPassive = true;
             } else if (st.inSlicePass) {
               action = st.passIsPerfect ? 'perfect' : 'slash';
             }
 
-            // === ACTION 1: RED CLANK (Horizontal Glance) ===
             if (action === 'clank') {
               s.bend = 20; s.bendVel = 150;
               st.by = sy - tipOffset - 6;
@@ -1035,56 +1037,63 @@
               st.flashColor = '#f43f5e';
               this.audio.playClank();
               this.spawnSparks(centerX, sy - st.cameraY, '#f43f5e', 16);
-              this.addPopup('✗ 横刃弹刀！失衡加速（看准金/绿/蓝区按下）', '#fda4af');
+              this.addPopup('✗ 弹刀失衡！看准金/绿区按下', '#fda4af');
               this.launchRebound(535, true);
               this.syncHud();
               this.checkEndCondition();
               break;
             }
 
-            // === ACTION 2: BLUE FORGE SLAM (Blade-Back Upgrade + Armor Break Charge) ===
             if (action === 'forge') {
-              s.bend = 26; s.bendVel = 185;
+              if (s.specialType === 'spring') {
+                s.cut = true;
+                s.cutAnim = 0.01;
+                st.cutCount++;
+                st.by = sy - tipOffset - 6;
+                st.bounces++;
+                st.perfectStreak = 0;
+                const gainLv = isPassive ? 1 : 2;
+                st.sharpness = Math.min(MAX_LEVEL, st.sharpness + gainLv);
+                if (st.sharpness > st.maxSharpness) st.maxSharpness = st.sharpness;
+                if (!isPassive) st.armorBreakCharge = true;
+                st.springHangTimer = 1.6;
+                st.shake = 6.5;
+                st.flash = 0.48;
+                st.flashColor = '#22d3ee';
+                this.audio.playForgeSlam(st.sharpness, true);
+                this.spawnSparks(centerX, sy - st.cameraY, '#22d3ee', 20);
+                this.addPopup(`🔨 锻造完成！Lv.${st.sharpness}${!isPassive ? ' · 破甲蓄力' : ''}`, '#22d3ee');
+                this.syncHud();
+                if (st.cutCount >= lvl.totalStrings) {
+                  this.finishGame(true);
+                  break;
+                }
+                this.launchRebound(690, true);
+                this.checkEndCondition();
+                break;
+              }
+              s.bend = 18; s.bendVel = 140;
               st.by = sy - tipOffset - 6;
               st.bounces++;
               st.perfectStreak = 0;
-              const isSpring = s.specialType === 'spring';
-              const gainLv = isPassive ? (isSpring ? 2 : 1) : (isSpring ? 3 : 2);
-              const oldLv = st.sharpness;
-              st.sharpness = Math.min(MAX_LEVEL, st.sharpness + gainLv);
-              if (st.sharpness > st.maxSharpness) st.maxSharpness = st.sharpness;
-              const nextSpec = getSharpnessSpec(st.sharpness);
-
-              if (!isPassive) {
-                st.armorBreakCharge = true;
-              }
-              if (isSpring) {
-                st.springHangTimer = 1.6;
-              }
-
-              st.shake = isSpring ? 6.5 : 4.5;
-              st.flash = 0.48;
-              st.flashColor = isSpring ? '#22d3ee' : '#38bdf8';
-              this.audio.playForgeSlam(st.sharpness, isSpring);
-              this.spawnSparks(centerX, sy - st.cameraY, isSpring ? '#22d3ee' : '#38bdf8', 18);
-
-              if (isSpring && !isPassive) {
-                this.addPopup(`⚡ 弹簧完美锻击！+${st.sharpness - oldLv}阶 → Lv.${st.sharpness} · 破甲蓄力 + 滞空慢转！`, '#22d3ee');
-              } else if (!isPassive) {
-                this.addPopup(`🔨 主动锻击！Lv.${st.sharpness} ${nextSpec.name} · 下刀破甲蓄力！`, '#38bdf8');
-              } else {
-                this.addPopup(`🔥 刀背淬锋 +${st.sharpness - oldLv}阶 → Lv.${st.sharpness}（蓝区主动点按可+2并蓄破甲）`, '#93c5fd');
-              }
-
-              this.launchRebound(isSpring ? 710 : 575, true);
+              this.audio.playClank();
+              this.launchRebound(545, true);
               this.syncHud();
               this.checkEndCondition();
               break;
             }
 
-            // === ACTION 3 & 4: GOLDEN PERFECT (一闪) OR GREEN SLASH (稳斩) ===
             const isPerfect = (action === 'perfect');
             const firstHitOfPass = !st.inSlicePass;
+
+            if (!firstHitOfPass && (s.specialType === 'armor' || s.specialType === 'fuse' || s.specialType === 'spring')) {
+              st.by = sy - tipOffset - 6;
+              if (!st.passIsPerfect) st.bounces++;
+              this.launchRebound(565, true);
+              this.syncHud();
+              this.checkEndCondition();
+              break;
+            }
 
             if (s.specialType === 'armor') {
               const coreOpen = this.isArmorOpen(s, st.animTime);
@@ -1098,7 +1107,7 @@
                 st.flashColor = '#c084fc';
                 this.audio.playClank();
                 this.spawnSparks(centerX, sy - st.cameraY, '#c084fc', 16);
-                this.addPopup('🛡️ 铁甲锁定！等绿核亮起 / 蓝区锻击蓄破甲 / 一闪强破', '#e9d5ff');
+                this.addPopup('🛡️ 铁甲锁定！等绿核亮起或一闪强破', '#e9d5ff');
                 this.launchRebound(560, true);
                 this.syncHud();
                 this.checkEndCondition();
@@ -1106,7 +1115,7 @@
               }
               if (st.armorBreakCharge && !isPerfect && !coreOpen) {
                 st.armorBreakCharge = false;
-                this.addPopup('💥 破甲蓄力释放！粉碎脉冲铁甲！', '#4ade80');
+                this.addPopup('💥 破甲蓄力粉碎铁甲！', '#4ade80');
               }
             }
 
@@ -1120,7 +1129,7 @@
               st.shake = 6;
               this.audio.playClank();
               this.spawnSparks(centerX, sy - st.cameraY, '#fde047', 14);
-              this.addPopup(`削弱绳韧性 → Lv.${s.reqSharpness}！（蓝区锻刀或一闪越3阶强斩）`, '#fde047');
+              this.addPopup(`削弱绳韧性 → Lv.${s.reqSharpness}！（一闪越3阶强斩）`, '#fde047');
               this.launchRebound(565, true);
               this.syncHud();
               this.checkEndCondition();
@@ -1141,8 +1150,7 @@
                   st.sharpness = Math.min(MAX_LEVEL, st.sharpness + 1);
                   if (st.sharpness > st.maxSharpness) st.maxSharpness = st.sharpness;
                 }
-                const streakBonus = st.perfectStreak >= 2 ? 2 : 0;
-                st.strikePowerLeft = baseLayers * 2 + streakBonus + (usedFlow ? 3 : 0);
+                st.strikePowerLeft = baseLayers + 1 + (usedFlow ? 1 : 0);
                 st.hitstopTimer = 0.06;
                 st.flash = 0.65;
                 st.flashColor = '#facc15';
@@ -1152,11 +1160,11 @@
 
                 if (st.perfectStreak >= 3) {
                   st.flowReady = true;
-                  this.addPopup(`⚡ 极意·${st.perfectStreak}连一闪！免弹跳 +1阶 · 下跳金区翻倍！`, '#facc15');
+                  this.addPopup(`⚡ 极意·${st.perfectStreak}连一闪！下跳金区翻倍`, '#facc15');
                 } else if (usedFlow) {
-                  this.addPopup(`✨ 极意拔刀斩！免弹跳 +1阶 · 狂斩 ${st.strikePowerLeft} 层！`, '#fde047');
+                  this.addPopup(`✨ 极意拔刀斩！免弹跳 +1阶`, '#fde047');
                 } else {
-                  this.addPopup(`★ 一闪！免弹跳 +1阶（${st.perfectStreak}连闪 · 破${st.strikePowerLeft}层）`, '#facc15');
+                  this.addPopup(`★ 一闪！免弹跳 +1阶（${st.perfectStreak}连）`, '#facc15');
                 }
               } else {
                 st.perfectStreak = 0;
@@ -1164,7 +1172,6 @@
               }
             }
 
-            // === CLEAN CUT ===
             s.cut = true;
             s.cutAnim = 0.01;
             st.cutCount++;
@@ -1181,7 +1188,7 @@
               st.flash = 0.45;
               st.flashColor = '#38bdf8';
               this.audio.playFrost();
-              this.addPopup('❄️ 冰晶时缓 3s！旋转降速 45% · 趁机连赌一闪！', '#7dd3fc');
+              this.addPopup('❄️ 冰晶时缓 3s！旋转降速 45%', '#7dd3fc');
             } else if (s.specialType === 'fuse') {
               if (isPerfect) {
                 this.detonateFuseBlast(idx);
@@ -1192,7 +1199,7 @@
                 st.flashColor = '#ef4444';
                 st.shake = 9;
                 this.audio.playClank();
-                this.addPopup('🔥 引信走火！未用一闪触发，弹飞并失衡加速！', '#fca5a5');
+                this.addPopup('🔥 引信走火！需一闪引爆', '#fca5a5');
                 this.launchRebound(610, true);
                 this.syncHud();
                 this.checkEndCondition();
@@ -1657,8 +1664,9 @@
     }
 
     drawTacticalDial(ctx, cx, cy, st, spec) {
-      const r = 52 * Math.min(1.12, spec.scale);
-      const curZone = this.getDialZone(st.angle, st.flowReady);
+      const r = 50 * Math.min(1.1, spec.scale);
+      const forgeAvail = this.isForgeAvailable();
+      const curZone = this.getDialZone(st.angle, st.flowReady, forgeAvail);
       const perfHalf = st.flowReady ? DIAL_FLOW_HALF : DIAL_PERFECT_HALF;
       const down = Math.PI * 0.5;
       const up = -Math.PI * 0.5;
@@ -1666,32 +1674,21 @@
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
-      ctx.lineWidth = 10;
+      ctx.strokeStyle = curZone === 'clank' ? 'rgba(244, 63, 94, 0.42)' : 'rgba(148, 163, 184, 0.20)';
+      ctx.lineWidth = curZone === 'clank' ? 7 : 5.5;
       ctx.stroke();
 
-      // 1. Red Clank Side Arcs
-      const redAlpha = curZone === 'clank' ? 0.78 : 0.28;
-      ctx.strokeStyle = `rgba(244, 63, 94, ${redAlpha})`;
-      ctx.lineWidth = curZone === 'clank' ? 8 : 5;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, down + DIAL_SLASH_HALF, down + DIAL_FORGE_MIN);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, down - DIAL_FORGE_MIN, down - DIAL_SLASH_HALF);
-      ctx.stroke();
+      if (forgeAvail) {
+        const forgeHalf = Math.PI - DIAL_FORGE_MIN;
+        ctx.strokeStyle = curZone === 'forge' ? '#22d3ee' : 'rgba(34, 211, 238, 0.55)';
+        ctx.lineWidth = curZone === 'forge' ? 9 : 6;
+        if (curZone === 'forge') { ctx.shadowColor = '#22d3ee'; ctx.shadowBlur = 12; }
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, up - forgeHalf, up + forgeHalf);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
 
-      // 2. Blue Top Active-Forge Arc
-      const forgeHalf = Math.PI - DIAL_FORGE_MIN;
-      ctx.strokeStyle = curZone === 'forge' ? '#38bdf8' : 'rgba(56, 189, 248, 0.45)';
-      ctx.lineWidth = curZone === 'forge' ? 9 : 6;
-      if (curZone === 'forge') { ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 12; }
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, up - forgeHalf, up + forgeHalf);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-
-      // 3. Green Bottom Slash Arc
       ctx.strokeStyle = curZone === 'slash' ? '#4ade80' : 'rgba(74, 222, 128, 0.50)';
       ctx.lineWidth = curZone === 'slash' ? 9.5 : 6.5;
       if (curZone === 'slash') { ctx.shadowColor = '#4ade80'; ctx.shadowBlur = 12; }
@@ -1700,7 +1697,6 @@
       ctx.stroke();
       ctx.shadowBlur = 0;
 
-      // 4. Golden Core Perfect Arc
       ctx.strokeStyle = curZone === 'perfect' ? '#ffffff' : '#facc15';
       ctx.lineWidth = curZone === 'perfect' ? 12 : 8.5;
       ctx.shadowColor = '#facc15';
@@ -1710,7 +1706,6 @@
       ctx.stroke();
       ctx.shadowBlur = 0;
 
-      // 5. Rotating Live Pointer Dot
       const ptrAng = down + st.angle;
       const px = cx + Math.cos(ptrAng) * r;
       const py = cy + Math.sin(ptrAng) * r;
@@ -1731,15 +1726,16 @@
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      // 6. Instant 1-Word Action Pill
-      const pillText = curZone === 'perfect'
-        ? (st.flowReady ? '✨极意一闪' : '★ 一闪')
-        : (curZone === 'slash' ? '▼ 稳斩' : (curZone === 'forge' ? '🔨 锻刀+2' : '✗ 弹刀'));
-      ctx.font = '900 11px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = ptrCol;
-      ctx.fillText(pillText, cx, cy + r + 15);
+      if (curZone !== 'clank') {
+        const pillText = curZone === 'perfect'
+          ? (st.flowReady ? '✨极意' : '★一闪')
+          : (curZone === 'slash' ? '斩' : '🔨+2');
+        ctx.font = '900 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = ptrCol;
+        ctx.fillText(pillText, cx, cy + r + 14);
+      }
       ctx.restore();
     }
 
@@ -1807,7 +1803,6 @@
 
       const spec = getSharpnessSpec(st.sharpness);
 
-      // A. Top 3-Star Bounce Progress Bar + Next-Threshold Warning
       const maxB = Math.max(1, lvl.maxBounces);
       const barX = railL + 6;
       const barW = spanW - 12;
@@ -1827,50 +1822,30 @@
       ctx.fillRect(barX + barW * (1 - star2X), barY - 1, 2, barH + 2);
 
       const curStarStr = st.bounces <= lvl.parBounces ? '★★★' : (st.bounces <= Math.ceil(lvl.parBounces * 1.4) ? '★★☆' : '★☆☆');
-      const nextTough = lvl.strings.find((s) => !s.cut && s.reqSharpness > st.sharpness);
-      ctx.font = '800 10px system-ui, sans-serif';
+      ctx.font = '800 10.5px system-ui, sans-serif';
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
       ctx.fillStyle = barCol;
-      ctx.fillText(`${curStarStr} 弹跳 ${st.bounces}/${maxB}`, barX, barY + 19);
+      ctx.fillText(`${curStarStr} ${st.bounces}/${maxB}`, barX, barY + 19);
 
       ctx.textAlign = 'right';
-      if (nextTough) {
-        ctx.fillStyle = '#fda4af';
-        ctx.fillText(`⚠ 下一门槛 Lv.${nextTough.reqSharpness}`, barX + barW, barY + 19);
-      } else {
+      if (st.flowReady) {
+        ctx.fillStyle = '#facc15';
+        ctx.fillText('✨ 极意金区×2', barX + barW, barY + 19);
+      } else if (st.armorBreakCharge) {
         ctx.fillStyle = '#4ade80';
-        ctx.fillText('✓ 阶数已达标', barX + barW, barY + 19);
-      }
-
-      // B. Active Tactical Buff Badges Row
-      const badges = [];
-      if (st.flowReady) badges.push({ txt: '✨ 极意：金区×2', bg: 'rgba(202,138,4,0.88)', col: '#fef08a' });
-      if (st.armorBreakCharge) badges.push({ txt: '💥 破甲蓄力就绪', bg: 'rgba(21,128,61,0.88)', col: '#bbf7d0' });
-      if (st.frostTimer > 0) badges.push({ txt: `❄️ 时缓 ${st.frostTimer.toFixed(1)}s`, bg: 'rgba(3,105,161,0.88)', col: '#e0f2fe' });
-      if (st.imbalanceTimer > 0) badges.push({ txt: `⚠ 失衡加速 ${st.imbalanceTimer.toFixed(1)}s`, bg: 'rgba(190,18,60,0.88)', col: '#ffe4e6' });
-
-      if (badges.length > 0) {
-        let bx = barX;
-        const by = 40;
-        ctx.font = '800 10px system-ui, sans-serif';
-        ctx.textAlign = 'left';
-        for (const b of badges) {
-          const bw = ctx.measureText(b.txt).width + 12;
-          ctx.fillStyle = b.bg;
-          ctx.fillRect(bx, by, bw, 17);
-          ctx.fillStyle = b.col;
-          ctx.fillText(b.txt, bx + 6, by + 8.5);
-          bx += bw + 6;
-        }
+        ctx.fillText('💥 破甲蓄力', barX + barW, barY + 19);
+      } else if (st.frostTimer > 0) {
+        ctx.fillStyle = '#7dd3fc';
+        ctx.fillText(`❄️ 时缓 ${st.frostTimer.toFixed(1)}s`, barX + barW, barY + 19);
+      } else if (st.imbalanceTimer > 0) {
+        ctx.fillStyle = '#fda4af';
+        ctx.fillText('⚠ 失衡加速', barX + barW, barY + 19);
       } else {
-        ctx.textAlign = 'center';
-        ctx.font = '900 15px system-ui, sans-serif';
         ctx.fillStyle = spec.blade;
-        ctx.fillText(`Lv.${st.sharpness} ${spec.name} · 稳斩${spec.attackLayers}层 / 一闪${spec.attackLayers * 2}层`, centerX, 49, this.W - 40);
+        ctx.fillText(`Lv.${st.sharpness} ${spec.name}`, barX + barW, barY + 19);
       }
 
-      // C. Render Full-Width Tactical Rope Queue
       for (const s of lvl.strings) {
         const y = s.yBase - st.cameraY;
         if (y < 56 || y > this.H + 36) continue;
@@ -1893,14 +1868,14 @@
 
           if (s.specialType === 'spring') {
             ctx.strokeStyle = '#67e8f9';
-            ctx.lineWidth = 1.8;
+            ctx.lineWidth = 1.6;
             ctx.setLineDash([4, 4]);
             ctx.beginPath();
             ctx.moveTo(railL + 6, y - 4); ctx.lineTo(railR - 6, y - 4);
             ctx.moveTo(railL + 6, y + 4); ctx.lineTo(railR - 6, y + 4);
             ctx.stroke();
             ctx.setLineDash([]);
-            this.drawRopeTag(ctx, railL + 6, y - 10, '⚡弹簧 刀背+3阶', '#22d3ee');
+            this.drawCenterIcon(ctx, centerX, y, '🔨', '#083344', '#22d3ee');
           } else if (isArmor) {
             const gapHalf = armorOpen ? 36 : 4;
             ctx.fillStyle = armorOpen ? 'rgba(22, 163, 74, 0.35)' : 'rgba(126, 34, 206, 0.88)';
@@ -1920,41 +1895,24 @@
               ctx.fill();
               ctx.shadowBlur = 0;
             }
-            this.drawRopeTag(ctx, railL + 6, y - 11, armorOpen ? '🛡️铁甲·露核可斩' : '🛡️铁甲·锁定(一闪/破甲)', armorOpen ? '#4ade80' : '#e879f9');
           } else if (s.specialType === 'frost') {
-            this.drawRopeTag(ctx, railL + 6, y - 10, '❄️冰晶 时缓3s', '#7dd3fc');
+            this.drawCenterIcon(ctx, centerX, y, '❄️', '#0c4a6e', '#7dd3fc');
           } else if (s.specialType === 'fuse') {
-            const pulse = 0.65 + 0.35 * Math.sin(st.animTime * 12);
-            ctx.fillStyle = `rgba(251, 146, 60, ${pulse})`;
-            ctx.shadowColor = '#f97316';
-            ctx.shadowBlur = 12;
-            ctx.beginPath();
-            ctx.arc(centerX, y, 7, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.shadowBlur = 0;
-            this.drawRopeTag(ctx, railL + 6, y - 10, '🔥引信 一闪炸3层', '#fb923c');
-          } else if (s.reqSharpness >= 2) {
-            ctx.strokeStyle = canCut ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.72)';
-            ctx.lineWidth = 1.4;
-            ctx.setLineDash([7, 6]);
-            ctx.beginPath();
-            ctx.moveTo(railL + 4, y); ctx.lineTo(railR - 4, y);
-            ctx.stroke();
-            ctx.setLineDash([]);
+            this.drawCenterIcon(ctx, centerX, y, '🔥', '#7c2d12', '#fb923c');
           }
 
-          if (s.isBandStart && s.reqSharpness >= 2) {
-            const label = canCut ? `Lv.${s.reqSharpness} 可斩` : `需 Lv.${s.reqSharpness}`;
-            ctx.font = '800 10px system-ui, sans-serif';
-            const tw = ctx.measureText(label).width + 10;
+          if (!canCut && s.isBandStart) {
+            const label = `Lv.${s.reqSharpness}`;
+            ctx.font = '900 10px system-ui, sans-serif';
+            const tw = ctx.measureText(label).width + 8;
             const bx = railR - tw - 6;
-            const by = y - 9;
-            ctx.fillStyle = canCut ? 'rgba(22,163,74,0.88)' : 'rgba(220,38,38,0.88)';
-            ctx.fillRect(bx, by, tw, 17);
+            const by = y - 8;
+            ctx.fillStyle = 'rgba(220,38,38,0.88)';
+            ctx.fillRect(bx, by, tw, 16);
             ctx.fillStyle = '#ffffff';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(label, bx + tw * 0.5, by + 8.5);
+            ctx.fillText(label, bx + tw * 0.5, by + 8);
           }
         } else {
           const t = s.cutAnim;
@@ -1989,7 +1947,6 @@
         ctx.restore();
       }
 
-      // D. Spinning Blade + 360° Tactical Dial Ring
       if (!st.won) {
         const by = st.by - st.cameraY;
 
@@ -2051,22 +2008,29 @@
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.fillStyle = '#cbd5e1';
         ctx.textAlign = 'center';
-        ctx.fillText('看指针按下：金=一闪免跳 · 绿=稳斩 · 蓝=锻刀+2 · 红=弹刀', centerX, this.H - 18);
+        ctx.fillText('金点=一闪升阶 · 绿弧=斩 · 遇🔨亮蓝弧=刀背锻造', centerX, this.H - 18);
         ctx.restore();
       }
 
       ctx.restore();
     }
 
-    drawRopeTag(ctx, x, y, text, color) {
+    drawCenterIcon(ctx, cx, cy, icon, bg, border) {
       ctx.save();
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1.6;
+      ctx.shadowColor = border;
       ctx.shadowBlur = 8;
-      ctx.font = '900 10px system-ui, sans-serif';
-      ctx.textAlign = 'left';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, x, y);
+      ctx.fillText(icon, cx, cy + 0.5);
       ctx.restore();
     }
 
@@ -2081,7 +2045,7 @@
           <div class="bgc-codex-head">
             <div>
               <div class="bgc-codex-title">🗡️ 20 阶神兵图鉴</div>
-              <div class="bgc-codex-sub">蓝区主动锻击 +2 阶 · 金区一闪免跳升阶 · 20 种唯一发光刃形态</div>
+              <div class="bgc-codex-sub">金区一闪升阶 · 锻造弦一次性 +2 阶 · 20 种唯一发光刃形态</div>
             </div>
             <button class="bgc-close-btn" id="bgc-codex-close" type="button" aria-label="关闭">✕</button>
           </div>
@@ -2104,7 +2068,7 @@
         card.innerHTML = `
           <div class="bgc-weapon-top">
             <span class="bgc-weapon-lv" style="color:${spec.rim}">Lv.${lv}</span>
-            <span class="bgc-weapon-atk">稳斩${spec.attackLayers} / 一闪${spec.attackLayers * 2}层</span>
+            <span class="bgc-weapon-atk">稳斩${spec.attackLayers} / 一闪${spec.attackLayers + 1}层</span>
           </div>
           <canvas class="bgc-weapon-canvas" width="${Math.round(108 * dpr)}" height="${Math.round(92 * dpr)}"></canvas>
           <div class="bgc-weapon-name">${spec.name}</div>
@@ -2149,7 +2113,7 @@
       name: '飞刀斩弦',
       icon: '🗡️',
       tag: '一闪罗盘',
-      desc: '纯单键360°战术罗盘：金区一闪、蓝区锻刀、四类连锁弦博弈',
+      desc: '纯单键极简战术罗盘：金点一闪、遇🔨锻造、连锁弦博弈',
       accent: '#ec4899',
       darkTheme: true,
       bgmTracks: BLADE_BGM_TRACKS,
