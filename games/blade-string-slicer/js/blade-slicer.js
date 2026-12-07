@@ -1,9 +1,9 @@
 /* BlueWebGameCollection — Game #2: 飞刀斩弦 (Blade String Slicer — Direction B Minimalist Tactical Dial)
  * - Pure 1-Button Mastery, Zero X-Axis RNG, Zero Infinite-Farming Exploit:
- *   - Normal ropes NEVER upgrade on handle-down bounce; only Golden Perfect (+1) or consuming a 🔨 Forge Rope (+2 + Armor Break) upgrades!
- *   - Mandatory 100°..135° angular kick on every rebound prevents blind same-zone spam tapping.
+ *   - Floaty 2.51s airtime (~1.3 full rotations per bounce) so every jump sweeps cleanly through Blue, Green & Gold.
+ *   - Guaranteed handle-down upgrade (+1 tier) on ANY fresh rope, ONCE per rope (`forged: true`), +2 & Armor-Break on 🔨 Forge Ropes.
  *   - Multi-slice capped at 1..2 layers (Slash) / 2..3 layers (Perfect) + Tactical Gate Stop on Armor/Fuse/Forge ropes.
- *   - Minimalist 2+1 Color Tactical Dial (Gold=Perfect, Green=Slash, Contextual Top Blue ONLY above 🔨 Forge Ropes) + zero rope text clutter.
+ *   - Minimalist 2+1 Color Tactical Dial + zero rope text clutter.
  */
 (function () {
   const MAX_LEVEL = 20;
@@ -37,7 +37,6 @@
     { level: 20, shape: 'genesis',    reach: 52, name: '创世神兵·终焉', blade: '#facc15', edge: '#ffffff', rim: '#38bdf8', glow: 'rgba(250,204,21,0.98)', hilt: '#b45309' }
   ];
 
-  // Dial Zone Angular Thresholds (radians from 0 = glowing edge pointing straight down)
   const DIAL_PERFECT_HALF = 0.192; // ±11° = 22° golden core
   const DIAL_FLOW_HALF    = 0.384; // ±22° = 44° widened golden core in Flow State (极意)
   const DIAL_SLASH_HALF   = 0.611; // ±35° = 70° green slash arc
@@ -59,9 +58,9 @@
     return {
       ...base,
       level: lv,
-      attackLayers: lv >= 8 ? 2 : 1, // Capped 1..2 layers on Slash, 2..3 on Perfect (no 2-tap level wipe)
+      attackLayers: lv >= 8 ? 2 : 1,
       scale: Math.min(1.26, 0.90 + (lv - 1) * 0.019),
-      gravity: 820
+      gravity: 420
     };
   }
 
@@ -482,7 +481,7 @@
     else if (levelId >= 5) maxReqSharpness = 6;
     else if (levelId >= 2) maxReqSharpness = 4;
 
-    const baseSpinSpeed = 2.45 + tierProg * 0.90;
+    const baseSpinSpeed = 3.25 + tierProg * 0.75;
     const paletteOffset = (levelId - 1) % BAND_PALETTE.length;
     const strings = [];
 
@@ -551,6 +550,7 @@
         thickness: Math.min(9.0, (specialType === 'armor' ? 5.2 : 3.0) + (reqSharpness - 1) * 0.34),
         isBandStart,
         cut: false,
+        forged: false,
         blasted: false,
         bend: 0,
         bendVel: 0,
@@ -688,7 +688,7 @@
 
     isForgeAvailable() {
       const next = this.getNextUncutRope();
-      return !!(next && next.specialType === 'spring');
+      return !!(next && !next.forged && next.specialType !== 'armor');
     }
 
     getDialZone(angle, flowReady, forgeAvailable) {
@@ -879,14 +879,14 @@
     launchRebound(vySpeed, flipDir) {
       const st = this.state;
       const lvl = this.levelDef;
-      st.vy = -(vySpeed || 565);
+      st.vy = -(vySpeed || 530);
       st.diveLocked = false;
       st.diveZone = null;
       st.inSlicePass = false;
       st.passIsPerfect = false;
       st.strikePowerLeft = 0;
       if (flipDir) st.spinDir *= -1;
-      st.angle += st.spinDir * (1.75 + Math.random() * 0.60);
+      st.angle += st.spinDir * (1.2 + Math.random() * 0.5);
       st.angVel = st.spinDir * lvl.baseSpinSpeed;
     }
 
@@ -1037,38 +1037,50 @@
               st.flashColor = '#f43f5e';
               this.audio.playClank();
               this.spawnSparks(centerX, sy - st.cameraY, '#f43f5e', 16);
-              this.addPopup('✗ 弹刀失衡！看准金/绿区按下', '#fda4af');
-              this.launchRebound(535, true);
+              this.addPopup('✗ 弹刀失衡！看准金/绿/蓝区按下', '#fda4af');
+              this.launchRebound(520, true);
               this.syncHud();
               this.checkEndCondition();
               break;
             }
 
             if (action === 'forge') {
-              if (s.specialType === 'spring') {
-                s.cut = true;
-                s.cutAnim = 0.01;
-                st.cutCount++;
+              if (!s.forged && s.specialType !== 'armor') {
+                const isSpring = s.specialType === 'spring';
+                s.forged = true;
                 st.by = sy - tipOffset - 6;
                 st.bounces++;
                 st.perfectStreak = 0;
-                const gainLv = isPassive ? 1 : 2;
+                const gainLv = isSpring ? (isPassive ? 1 : 2) : 1;
                 st.sharpness = Math.min(MAX_LEVEL, st.sharpness + gainLv);
                 if (st.sharpness > st.maxSharpness) st.maxSharpness = st.sharpness;
-                if (!isPassive) st.armorBreakCharge = true;
-                st.springHangTimer = 1.6;
-                st.shake = 6.5;
-                st.flash = 0.48;
-                st.flashColor = '#22d3ee';
-                this.audio.playForgeSlam(st.sharpness, true);
-                this.spawnSparks(centerX, sy - st.cameraY, '#22d3ee', 20);
-                this.addPopup(`🔨 锻造完成！Lv.${st.sharpness}${!isPassive ? ' · 破甲蓄力' : ''}`, '#22d3ee');
+                if (!isPassive && isSpring) st.armorBreakCharge = true;
+                if (isSpring) {
+                  s.cut = true;
+                  s.cutAnim = 0.01;
+                  st.cutCount++;
+                  st.springHangTimer = 1.8;
+                } else {
+                  s.bend = 24; s.bendVel = 175;
+                }
+                st.shake = isSpring ? 6.5 : 4.5;
+                st.flash = 0.45;
+                st.flashColor = isSpring ? '#22d3ee' : '#38bdf8';
+                this.audio.playForgeSlam(st.sharpness, isSpring);
+                this.spawnSparks(centerX, sy - st.cameraY, isSpring ? '#22d3ee' : '#38bdf8', 18);
+                const nextSpec = getSharpnessSpec(st.sharpness);
+                this.addPopup(
+                  isSpring
+                    ? `🔨 锻造弦 +${gainLv}阶 → Lv.${st.sharpness} ${nextSpec.name}${!isPassive ? ' · 破甲蓄力' : ''}`
+                    : `🔨 淬锋 +1阶 → Lv.${st.sharpness} ${nextSpec.name}（本绳已淬火）`,
+                  isSpring ? '#22d3ee' : '#38bdf8'
+                );
                 this.syncHud();
                 if (st.cutCount >= lvl.totalStrings) {
                   this.finishGame(true);
                   break;
                 }
-                this.launchRebound(690, true);
+                this.launchRebound(isSpring ? 610 : 535, true);
                 this.checkEndCondition();
                 break;
               }
@@ -1077,7 +1089,7 @@
               st.bounces++;
               st.perfectStreak = 0;
               this.audio.playClank();
-              this.launchRebound(545, true);
+              this.launchRebound(520, true);
               this.syncHud();
               this.checkEndCondition();
               break;
@@ -1089,7 +1101,7 @@
             if (!firstHitOfPass && (s.specialType === 'armor' || s.specialType === 'fuse' || s.specialType === 'spring')) {
               st.by = sy - tipOffset - 6;
               if (!st.passIsPerfect) st.bounces++;
-              this.launchRebound(565, true);
+              this.launchRebound(530, true);
               this.syncHud();
               this.checkEndCondition();
               break;
@@ -1108,7 +1120,7 @@
                 this.audio.playClank();
                 this.spawnSparks(centerX, sy - st.cameraY, '#c084fc', 16);
                 this.addPopup('🛡️ 铁甲锁定！等绿核亮起或一闪强破', '#e9d5ff');
-                this.launchRebound(560, true);
+                this.launchRebound(530, true);
                 this.syncHud();
                 this.checkEndCondition();
                 break;
@@ -1130,7 +1142,7 @@
               this.audio.playClank();
               this.spawnSparks(centerX, sy - st.cameraY, '#fde047', 14);
               this.addPopup(`削弱绳韧性 → Lv.${s.reqSharpness}！（一闪越3阶强斩）`, '#fde047');
-              this.launchRebound(565, true);
+              this.launchRebound(530, true);
               this.syncHud();
               this.checkEndCondition();
               break;
@@ -1200,7 +1212,7 @@
                 st.shake = 9;
                 this.audio.playClank();
                 this.addPopup('🔥 引信走火！需一闪引爆', '#fca5a5');
-                this.launchRebound(610, true);
+                this.launchRebound(560, true);
                 this.syncHud();
                 this.checkEndCondition();
                 break;
@@ -1218,7 +1230,7 @@
               if (!st.passIsPerfect) {
                 st.bounces++;
               }
-              this.launchRebound(565, true);
+              this.launchRebound(530, true);
               this.syncHud();
               this.checkEndCondition();
               break;
@@ -1727,9 +1739,11 @@
       ctx.shadowBlur = 0;
 
       if (curZone !== 'clank') {
+        const nextRope = this.getNextUncutRope();
+        const isNextSpring = !!(nextRope && nextRope.specialType === 'spring');
         const pillText = curZone === 'perfect'
           ? (st.flowReady ? '✨极意' : '★一闪')
-          : (curZone === 'slash' ? '斩' : '🔨+2');
+          : (curZone === 'slash' ? '斩' : (isNextSpring ? '🔨+2' : '🔨+1'));
         ctx.font = '900 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -1855,7 +1869,7 @@
           const isArmor = s.specialType === 'armor';
           const armorOpen = isArmor ? this.isArmorOpen(s, st.animTime) : true;
 
-          ctx.strokeStyle = isArmor ? (armorOpen ? '#4ade80' : '#c084fc') : s.color;
+          ctx.strokeStyle = isArmor ? (armorOpen ? '#4ade80' : '#c084fc') : (s.forged ? 'rgba(148, 163, 184, 0.55)' : s.color);
           ctx.lineWidth = s.thickness;
           ctx.beginPath();
           ctx.moveTo(railL + 2, y);
@@ -2008,7 +2022,7 @@
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.fillStyle = '#cbd5e1';
         ctx.textAlign = 'center';
-        ctx.fillText('金点=一闪升阶 · 绿弧=斩 · 遇🔨亮蓝弧=刀背锻造', centerX, this.H - 18);
+        ctx.fillText('金点=一闪免跳 · 绿弧=斩 · 蓝弧=刀背升阶（每绳限1次）', centerX, this.H - 18);
         ctx.restore();
       }
 
@@ -2045,7 +2059,7 @@
           <div class="bgc-codex-head">
             <div>
               <div class="bgc-codex-title">🗡️ 20 阶神兵图鉴</div>
-              <div class="bgc-codex-sub">金区一闪升阶 · 锻造弦一次性 +2 阶 · 20 种唯一发光刃形态</div>
+              <div class="bgc-codex-sub">蓝弧刀背每绳限淬火 1 次（+1 阶）· 锻造弦 +2 阶 · 20 种唯一发光刃</div>
             </div>
             <button class="bgc-close-btn" id="bgc-codex-close" type="button" aria-label="关闭">✕</button>
           </div>
@@ -2072,7 +2086,7 @@
           </div>
           <canvas class="bgc-weapon-canvas" width="${Math.round(108 * dpr)}" height="${Math.round(92 * dpr)}"></canvas>
           <div class="bgc-weapon-name">${spec.name}</div>
-          <div class="bgc-weapon-spec">臂展 ${spec.reach} · 战术罗盘适配</div>
+          <div class="bgc-weapon-spec">臂展 ${spec.reach} · 滞空 2.5s</div>
         `;
         grid.appendChild(card);
 
@@ -2113,7 +2127,7 @@
       name: '飞刀斩弦',
       icon: '🗡️',
       tag: '一闪罗盘',
-      desc: '纯单键极简战术罗盘：金点一闪、遇🔨锻造、连锁弦博弈',
+      desc: '纯单键极简战术罗盘：2.5s滞空、每绳限淬火1次、连锁弦博弈',
       accent: '#ec4899',
       darkTheme: true,
       bgmTracks: BLADE_BGM_TRACKS,
