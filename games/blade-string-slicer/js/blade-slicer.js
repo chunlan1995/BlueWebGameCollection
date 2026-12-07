@@ -1,8 +1,8 @@
 /* BlueWebGameCollection — Game #2: 飞刀斩弦 (Blade String Slicer — Direction B Minimalist Tactical Dial)
  * - Pure 1-Button Mastery, Zero X-Axis RNG, Zero Infinite-Farming Exploit:
- *   - Floaty 2.51s airtime (~1.3 full rotations per bounce) so every jump sweeps cleanly through Blue, Green & Gold.
+ *   - Low-arc 2.45s floaty airtime (g=240, vy=-295, stays 100% inside screen >=96px, ~1.27 full rotations per bounce).
  *   - Guaranteed handle-down upgrade (+1 tier) on ANY fresh rope, ONCE per rope (`forged: true`), +2 & Armor-Break on 🔨 Forge Ropes.
- *   - Multi-slice capped at 1..2 layers (Slash) / 2..3 layers (Perfect) + Tactical Gate Stop on Armor/Fuse/Forge ropes.
+ *   - Restored juicy multi-layer slicing: Slash 1..10 layers, Perfect +3 layers, Flow +6 layers (only stopped by locked Armor gates).
  *   - Minimalist 2+1 Color Tactical Dial + zero rope text clutter.
  */
 (function () {
@@ -58,9 +58,9 @@
     return {
       ...base,
       level: lv,
-      attackLayers: lv >= 8 ? 2 : 1,
+      attackLayers: Math.min(10, 1 + Math.floor(lv / 2)),
       scale: Math.min(1.26, 0.90 + (lv - 1) * 0.019),
-      gravity: 420
+      gravity: 240
     };
   }
 
@@ -376,7 +376,7 @@
 
   function getBladeLevelMeta(levelId) {
     const id = Math.max(1, Number(levelId) || 1);
-    const totalStrings = Math.min(56, Math.round(16 + Math.min(34, Math.floor(Math.sqrt(id) * 3.1)) + (id % 3)));
+    const totalStrings = Math.min(72, Math.round(24 + Math.min(44, Math.floor(Math.sqrt(id) * 4.0)) + (id % 4)));
     let maxReqSharpness = 3;
     if (id >= 71) maxReqSharpness = 20;
     else if (id >= 45) maxReqSharpness = 16;
@@ -471,7 +471,7 @@
   function generateBladeLevel(levelId, baseLvl) {
     const rng = mulberry32(levelId * 2654435761 + 424242);
     const tierProg = Math.min(1, (levelId - 1) / 80);
-    const totalStrings = Math.min(56, Math.round(16 + Math.min(34, Math.floor(Math.sqrt(levelId) * 3.1)) + (levelId % 3)));
+    const totalStrings = Math.min(72, Math.round(24 + Math.min(44, Math.floor(Math.sqrt(levelId) * 4.0)) + (levelId % 4)));
 
     let maxReqSharpness = 3;
     if (levelId >= 71) maxReqSharpness = 20;
@@ -558,9 +558,9 @@
       });
     }
 
-    const avgLayers = maxReqSharpness >= 8 ? 1.85 : 1.45;
-    const parBounces = Math.max(10, Math.ceil(totalStrings / avgLayers) + Math.ceil(armorCount * 0.4));
-    const maxBounces = Math.max(parBounces + 8, Math.ceil(parBounces * 1.75));
+    const avgLayers = Math.max(2.2, 1.5 + maxReqSharpness * 0.25);
+    const parBounces = Math.max(9, Math.ceil(totalStrings / avgLayers) + Math.ceil(armorCount * 0.35) + 2);
+    const maxBounces = Math.max(parBounces + 8, Math.ceil(parBounces * 1.8));
 
     return {
       levelId,
@@ -879,7 +879,7 @@
     launchRebound(vySpeed, flipDir) {
       const st = this.state;
       const lvl = this.levelDef;
-      st.vy = -(vySpeed || 530);
+      st.vy = -(vySpeed || 295);
       st.diveLocked = false;
       st.diveZone = null;
       st.inSlicePass = false;
@@ -1001,8 +1001,13 @@
 
       const firstUncut = lvl.strings.find((s) => !s.cut);
       if (firstUncut) {
-        st.targetCamY = Math.max(0, firstUncut.yBase - this.H * 0.46);
+        st.targetCamY = Math.max(0, firstUncut.yBase - this.H * 0.54);
         st.cameraY += (st.targetCamY - st.cameraY) * Math.min(1, dt * 8.0);
+      }
+      const minWorldY = st.cameraY + 96;
+      if (st.by < minWorldY) {
+        st.by = minWorldY;
+        if (st.vy < 0) st.vy = 0;
       }
 
       if (st.vy > 0) {
@@ -1038,7 +1043,7 @@
               this.audio.playClank();
               this.spawnSparks(centerX, sy - st.cameraY, '#f43f5e', 16);
               this.addPopup('✗ 弹刀失衡！看准金/绿/蓝区按下', '#fda4af');
-              this.launchRebound(520, true);
+              this.launchRebound(290, true);
               this.syncHud();
               this.checkEndCondition();
               break;
@@ -1080,7 +1085,7 @@
                   this.finishGame(true);
                   break;
                 }
-                this.launchRebound(isSpring ? 610 : 535, true);
+                this.launchRebound(isSpring ? 325 : 295, true);
                 this.checkEndCondition();
                 break;
               }
@@ -1089,7 +1094,7 @@
               st.bounces++;
               st.perfectStreak = 0;
               this.audio.playClank();
-              this.launchRebound(520, true);
+              this.launchRebound(285, true);
               this.syncHud();
               this.checkEndCondition();
               break;
@@ -1098,10 +1103,10 @@
             const isPerfect = (action === 'perfect');
             const firstHitOfPass = !st.inSlicePass;
 
-            if (!firstHitOfPass && (s.specialType === 'armor' || s.specialType === 'fuse' || s.specialType === 'spring')) {
+            if (!firstHitOfPass && s.specialType === 'armor' && !isPerfect && !st.armorBreakCharge && !this.isArmorOpen(s, st.animTime)) {
               st.by = sy - tipOffset - 6;
               if (!st.passIsPerfect) st.bounces++;
-              this.launchRebound(530, true);
+              this.launchRebound(295, true);
               this.syncHud();
               this.checkEndCondition();
               break;
@@ -1120,7 +1125,7 @@
                 this.audio.playClank();
                 this.spawnSparks(centerX, sy - st.cameraY, '#c084fc', 16);
                 this.addPopup('🛡️ 铁甲锁定！等绿核亮起或一闪强破', '#e9d5ff');
-                this.launchRebound(530, true);
+                this.launchRebound(295, true);
                 this.syncHud();
                 this.checkEndCondition();
                 break;
@@ -1142,7 +1147,7 @@
               this.audio.playClank();
               this.spawnSparks(centerX, sy - st.cameraY, '#fde047', 14);
               this.addPopup(`削弱绳韧性 → Lv.${s.reqSharpness}！（一闪越3阶强斩）`, '#fde047');
-              this.launchRebound(530, true);
+              this.launchRebound(295, true);
               this.syncHud();
               this.checkEndCondition();
               break;
@@ -1162,7 +1167,7 @@
                   st.sharpness = Math.min(MAX_LEVEL, st.sharpness + 1);
                   if (st.sharpness > st.maxSharpness) st.maxSharpness = st.sharpness;
                 }
-                st.strikePowerLeft = baseLayers + 1 + (usedFlow ? 1 : 0);
+                st.strikePowerLeft = baseLayers + 3 + (usedFlow ? 3 : 0);
                 st.hitstopTimer = 0.06;
                 st.flash = 0.65;
                 st.flashColor = '#facc15';
@@ -1172,11 +1177,11 @@
 
                 if (st.perfectStreak >= 3) {
                   st.flowReady = true;
-                  this.addPopup(`⚡ 极意·${st.perfectStreak}连一闪！下跳金区翻倍`, '#facc15');
+                  this.addPopup(`⚡ 极意·${st.perfectStreak}连一闪！破${st.strikePowerLeft}层 · 下跳金区翻倍`, '#facc15');
                 } else if (usedFlow) {
-                  this.addPopup(`✨ 极意拔刀斩！免弹跳 +1阶`, '#fde047');
+                  this.addPopup(`✨ 极意拔刀斩！狂穿 ${st.strikePowerLeft} 层`, '#fde047');
                 } else {
-                  this.addPopup(`★ 一闪！免弹跳 +1阶（${st.perfectStreak}连）`, '#facc15');
+                  this.addPopup(`★ 一闪！免弹跳 +1阶 · 破${st.strikePowerLeft}层`, '#facc15');
                 }
               } else {
                 st.perfectStreak = 0;
@@ -1212,7 +1217,7 @@
                 st.shake = 9;
                 this.audio.playClank();
                 this.addPopup('🔥 引信走火！需一闪引爆', '#fca5a5');
-                this.launchRebound(560, true);
+                this.launchRebound(315, true);
                 this.syncHud();
                 this.checkEndCondition();
                 break;
@@ -1230,7 +1235,7 @@
               if (!st.passIsPerfect) {
                 st.bounces++;
               }
-              this.launchRebound(530, true);
+              this.launchRebound(295, true);
               this.syncHud();
               this.checkEndCondition();
               break;
@@ -2082,11 +2087,11 @@
         card.innerHTML = `
           <div class="bgc-weapon-top">
             <span class="bgc-weapon-lv" style="color:${spec.rim}">Lv.${lv}</span>
-            <span class="bgc-weapon-atk">稳斩${spec.attackLayers} / 一闪${spec.attackLayers + 1}层</span>
+            <span class="bgc-weapon-atk">稳斩${spec.attackLayers} / 一闪${spec.attackLayers + 3}层</span>
           </div>
           <canvas class="bgc-weapon-canvas" width="${Math.round(108 * dpr)}" height="${Math.round(92 * dpr)}"></canvas>
           <div class="bgc-weapon-name">${spec.name}</div>
-          <div class="bgc-weapon-spec">臂展 ${spec.reach} · 滞空 2.5s</div>
+          <div class="bgc-weapon-spec">臂展 ${spec.reach} · 低弧 2.45s</div>
         `;
         grid.appendChild(card);
 
@@ -2127,7 +2132,7 @@
       name: '飞刀斩弦',
       icon: '🗡️',
       tag: '一闪罗盘',
-      desc: '纯单键极简战术罗盘：2.5s滞空、每绳限淬火1次、连锁弦博弈',
+      desc: '纯单键极简战术罗盘：低弧2.45s滞空、每绳限淬火1次、高阶多连穿透',
       accent: '#ec4899',
       darkTheme: true,
       bgmTracks: BLADE_BGM_TRACKS,
